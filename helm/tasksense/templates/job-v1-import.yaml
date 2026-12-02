@@ -17,8 +17,9 @@
 # The reports (JSON + Markdown) land on the backups claim with backup.enabled,
 # in the pod's scratch space otherwise; the summary is in each container's log.
 #
-# The target URL is passed as --pg-url (the tool has no environment default
-# for it), expanded by the kubelet from the Secret at start.
+# The target is DATABASE_URL from the Secret, read from the environment — never
+# an argument: an argument is in the Pod spec and the process list, password
+# included.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -58,7 +59,7 @@ spec:
         - name: load
           image: {{ include "tasksense.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["tasksense-mongo-import", "load", "--pg-url", "$(DATABASE_URL)", "--resume", "--batch", "{{ int .Values.upgrade.batch }}", "--out", "{{ $prefix }}-load.json", "--md", "{{ $prefix }}-load.md"]
+          args: ["tasksense-mongo-import", "load", "--resume", "--batch", "{{ int .Values.upgrade.batch }}", "--out", "{{ $prefix }}-load.json", "--md", "{{ $prefix }}-load.md"]
           {{- include "tasksense.containerSecurityContext" . | nindent 10 }}
           env: {{- $env | nindent 12 }}
           {{- include "tasksense.envFrom" (dict "root" $ "hook" true) | nindent 10 }}
@@ -68,7 +69,7 @@ spec:
         - name: reconcile
           image: {{ include "tasksense.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["tasksense-mongo-import", "reconcile", "--pg-url", "$(DATABASE_URL)", "--out", "{{ $prefix }}-reconcile.json", "--md", "{{ $prefix }}-reconcile.md"]
+          args: ["tasksense-mongo-import", "reconcile", "--out", "{{ $prefix }}-reconcile.json", "--md", "{{ $prefix }}-reconcile.md"]
           {{- include "tasksense.containerSecurityContext" . | nindent 10 }}
           env: {{- $env | nindent 12 }}
           {{- include "tasksense.envFrom" (dict "root" $ "hook" true) | nindent 10 }}

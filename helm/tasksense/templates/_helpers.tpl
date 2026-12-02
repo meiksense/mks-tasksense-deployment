@@ -891,7 +891,7 @@ Deployment's version label and how many of its pods are ready. Empty offline
 {{- if $api -}}{{- dig "status" "readyReplicas" 0 $api | int -}}{{- else -}}0{{- end -}}
 {{- end -}}
 
-{{/* The import Job's environment: the process env plus DATABASE_URL by name, for the $(DATABASE_URL) in its args. */}}
+{{/* The import Job's environment: the process env plus DATABASE_URL by name — the import's target, which it reads from the environment (never from its args). */}}
 {{- define "tasksense.v1ImportEnv" -}}
 {{ include "tasksense.processEnv" (dict "root" . "role" "import" "heapMb" 0) }}
 - name: DATABASE_URL

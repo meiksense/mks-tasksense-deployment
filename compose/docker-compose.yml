@@ -341,7 +341,9 @@ services:
 
   # `docker compose run --rm mongo-import preflight|load|reconcile …` — the
   # scripts pass the flags. It reads MONGODB_URI (yours, or the bundled 1.x
-  # MongoDB's) and MONGODB_DB, and STORAGE_SECRET, which must be 1.x's.
+  # MongoDB's) and MONGODB_DB, and STORAGE_SECRET, which must be 1.x's. Its
+  # target is --pg-url, which the scripts pass without the password (that
+  # travels as PGPASSWORD); without the flag it is DATABASE_URL below.
   mongo-import:
     <<: *tasksense
     container_name: tasksense-mongo-import

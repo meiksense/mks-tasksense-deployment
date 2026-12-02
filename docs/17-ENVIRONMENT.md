@@ -76,11 +76,12 @@ blank, the default is the recommendation.
 | `HTTP_BODY_LIMIT_BYTES` | — | `10485760` (10 MiB) | *New in 2.0.* Largest JSON request body. Uploads are not bound by it: they stream under their own caps ([section 9](#9-files-and-uploads)). At least `1024`. | |
 | `HTTP_REQUEST_TIMEOUT` | — | `60s` | *New in 2.0.* Ceiling for an ordinary API request. Uploads, downloads and live-update streams have their own. | |
 | `SHUTDOWN_TIMEOUT` | — | `25s` | *New in 2.0.* How long a stopping process lets requests in flight finish before it exits. Keep it below the platform's grace period (Compose `stop_grace_period`, Helm `terminationGracePeriodSeconds`). | |
+| `NODE_USE_ENV_PROXY` | with an outbound proxy | — | `1` (exactly) sends the application's own outbound HTTP calls — Jira and Confluence, outgoing webhooks, a model provider, object storage, an identity provider — through the proxy below. Without it they connect directly. The same switch as in 1.x. Compose: `compose/.env`; Helm: `extraEnv`. | `1` when the hosts reach the outside only through a proxy |
+| `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` | with an outbound proxy | — | The forward proxy, e.g. `http://proxy.corp.internal:3128` — `https://` destinations use `HTTPS_PROXY`, or `HTTP_PROXY` when it is unset — and, comma-separated, what bypasses it: `.corp.internal` for every host under that domain, a plain name for that host only, `host:port` for one port, `*` for everything. Read only with `NODE_USE_ENV_PROXY=1`, with the same rules as 1.x. | `NO_PROXY` with `localhost,127.0.0.1` and every internal host the application calls (object storage, identity provider, an internal Jira) |
 
-TaskSense 2.0 makes its outbound HTTP calls directly: **`HTTPS_PROXY`,
-`NO_PROXY` and 1.x's `NODE_USE_ENV_PROXY` are not read.** Whatever it must
-reach — an object store, an identity provider, a model gateway, a Jira site —
-has to be reachable from the host or pods without a proxy.
+Behind a proxy the egress guard still judges every destination before the
+request leaves, never the proxy: the destination's name must resolve from the
+hosts or pods, as in 1.x, or the host must be in `EGRESS_ALLOWLIST`.
 
 ## 3. Secrets and licence
 
@@ -325,7 +326,7 @@ whole map, with the Helm values, is in
 | `APP_HEAP_MB`, `WORKER_HEAP_MB`, `SYNC_HEAP_MB`, Helm `heapMb` | still read; set `GOMEMLIMIT` |
 | `MONGO_USER`, `MONGO_PASSWORD`, `MONGO_IMAGE`, `MONGO_VERSION` | the `v1-mongo` profile only |
 | `REDIS_*`, `BUNDLED_REDIS_PASSWORD`, `REDIS_IMAGE` / `_VERSION` / `_CPU_LIMIT` / `_MEMORY_LIMIT` | kept, not used ([above](#redis--kept-not-used-by-20)) |
-| `NODE_USE_ENV_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | not read; outbound calls go direct ([section 2](#2-address-and-network)) |
+| `NODE_USE_ENV_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | unchanged: with `NODE_USE_ENV_PROXY=1` outbound calls go through the proxy ([section 2](#2-address-and-network)) |
 
 **Ignored by 2.0 — delete them when convenient, they do no harm:**
 `MONGODB_COMPRESSORS`, `MONGODB_TIMEOUT_MS`, `MONGODB_OP_TIMEOUT_MS`,

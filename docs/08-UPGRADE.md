@@ -716,8 +716,11 @@ PostgreSQL), `STATE_BUILD_CONCURRENCY`, `STATE_BUILD_MAX_WAIT_MS`,
 `AGENT_WORKSPACE_ROOT`, `AGENT_EXEC_MAX_TURNS`, `AGENT_EXEC_ALLOW_NETWORK`,
 `REPLICATION_MIN_FREE_MB`, `AUTOMATION_WORKSPACE_CONCURRENCY`,
 `JIRA_BACKUP_MAX_GB`, `JIRA_BACKUP_RETENTION_DAYS` (the Jira backup landing is
-not in 2.0.0), and `NODE_USE_ENV_PROXY` — 2.0 makes its outbound calls
-directly and does not read `HTTPS_PROXY` / `NO_PROXY` either.
+not in 2.0.0).
+
+**Kept as they are:** `NODE_USE_ENV_PROXY=1` with `HTTPS_PROXY` / `HTTP_PROXY`
+/ `NO_PROXY` still sends the outbound calls through your proxy, with the same
+rules ([17-ENVIRONMENT](17-ENVIRONMENT.md#2-address-and-network)).
 
 The Helm values change the same way: `databaseUrl` replaces `mongodbUri`;
 `config.database.{maxConns, minConns, statementTimeout, connectTimeout}` are

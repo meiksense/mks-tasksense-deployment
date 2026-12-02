@@ -118,6 +118,9 @@ jobs:
           grep -q 'name: t-tasksense-v1-backup' <<<"$v1"
           grep -q 'name: t-tasksense-v1-import' <<<"$v1"
           grep -q '"tasksense-mongo-import", "reconcile"' <<<"$v1"
+          # The import's target comes from the Secret through the environment —
+          # an argument would put the password in the Pod spec.
+          if grep -qE -- '--pg-url|\$\(DATABASE_URL\)' <<<"$v1"; then echo "the import Job passes the database URL on its command line"; exit 1; fi
           if grep -q 'name: t-tasksense-pre-upgrade-backup' <<<"$v1"; then echo "a pg pre-upgrade dump renders on the upgrade from 1.x"; exit 1; fi
           if grep -q 'tasksense-v1-' <<<"$single"; then echo "upgrade Jobs render without upgrade.fromV1"; exit 1; fi
           while IFS='|' read -r expect args; do
