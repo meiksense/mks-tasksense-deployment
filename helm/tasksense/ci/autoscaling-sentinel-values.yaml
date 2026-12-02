@@ -1,0 +1,42 @@
+# CI: the API under a HorizontalPodAutoscaler (CPU and memory targets) — with
+# a 1.x Redis block kept as it was (Sentinel over TLS with an ACL user, its
+# password in the operator-managed Secret that also holds DATABASE_URL): 2.0
+# does not use it, and it must still render. The CA from a ConfigMap, an
+# explicit pool size, two proxy hops.
+existingSecret: tasksense-corp-secrets
+appUrl: https://tasksense.corp.internal
+firstAdminEmail: admin@corp.internal
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 20
+  targetCPUUtilizationPercentage: 65
+  targetMemoryUtilizationPercentage: 80
+redis:
+  existingSecret: tasksense-corp-secrets
+  existingSecretKey: ""
+  existingSecretPasswordKey: REDIS_PASSWORD
+  sentinels:
+    - redis-0.redis.corp.internal:26379
+    - redis-1.redis.corp.internal:26379
+    - redis-2.redis.corp.internal:26379
+  sentinelName: tasksense
+  username: tasksense
+  tls: true
+worker:
+  enabled: true
+persistence:
+  accessMode: ReadWriteMany
+  storageClass: ocs-storagecluster-cephfs
+certs:
+  existingConfigMap: corp-ca-bundle
+  caBundle: ca-bundle.pem
+config:
+  database:
+    maxConns: 15
+  trustProxy: 2
+networkPolicy:
+  enabled: true
+  egressCIDRs: [10.20.0.0/16]
+  redis:
+    cidrs: [10.40.0.0/24]

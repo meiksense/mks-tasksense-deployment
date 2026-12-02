@@ -1,0 +1,30 @@
+# CI: five API pods WITHOUT Redis — the data volume ReadWriteMany, the import
+# worker, a PodDisruptionBudget, rolling updates, the preStop drain, spread
+# over nodes, NetworkPolicy.
+appUrl: https://tasksense.corp.internal
+databaseUrl: postgres://tasksense:0123456789abcdef@pg-0.pg:5432/tasksense?sslmode=require
+storageSecret: ci-storage-secret-0123456789abcdef0123456789
+firstAdminEmail: admin@corp.internal
+replicaCount: 5
+strategy:
+  type: RollingUpdate
+podDisruptionBudget:
+  enabled: true
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+worker:
+  enabled: true
+persistence:
+  accessMode: ReadWriteMany
+  storageClass: nfs-rwx
+  size: 200Gi
+networkPolicy:
+  enabled: true
+  egressCIDRs: [10.20.0.0/16]
+ingress:
+  enabled: true
+  tls:
+    - secretName: tasksense-tls
+      hosts: [tasksense.corp.internal]

@@ -1,0 +1,173 @@
+{{- $fullname := include "tasksense.fullname" . -}}
+{{- $worker := include "tasksense.suffixedName" (dict "root" $ "suffix" "worker") -}}
+{{- $sync := include "tasksense.suffixedName" (dict "root" $ "suffix" "sync") -}}
+{{- $automation := include "tasksense.suffixedName" (dict "root" $ "suffix" "automation") -}}
+{{- $migrate := include "tasksense.suffixedName" (dict "root" $ "suffix" "migrate") -}}
+{{- $preBackup := include "tasksense.suffixedName" (dict "root" $ "suffix" "pre-upgrade-backup") -}}
+{{- $ns := .Release.Namespace -}}
+{{- $v := .Values -}}
+{{- $aw := $v.automationWorker | default dict -}}
+{{- $replicas := int $v.replicaCount -}}
+TaskSense {{ include "tasksense.appVersion" . }} — chart {{ .Chart.Version }}, release {{ .Release.Name }} (revision {{ .Release.Revision }}) in {{ $ns }}.
+
+  image        {{ include "tasksense.image" . }}
+  api          {{ if include "tasksense.autoscaling" . }}autoscaled {{ int $v.autoscaling.minReplicas }}–{{ int $v.autoscaling.maxReplicas }} replicas (HPA){{ else }}{{ $replicas }} replica{{ if ne $replicas 1 }}s{{ end }}{{ end }}, strategy {{ include "tasksense.strategyType" . }}, WORKER_ROLE={{ ternary "api" "all" (eq (toString $v.worker.enabled) "true") }}, GOMEMLIMIT {{ $v.heapMb }} MiB
+  redis        {{ include "tasksense.redisSummary" . }}
+  worker       {{ if $v.worker.enabled }}on — {{ $worker }}, GOMEMLIMIT {{ $v.worker.heapMb }} MiB{{ else }}off (the API runs imports itself){{ end }}
+  sync         {{ if $v.jiraSync.enabled }}on — {{ $sync }}, GOMEMLIMIT {{ $v.jiraSync.heapMb }} MiB (Jira and Confluence sync; JIRA_SYNC_RUNNER=external){{ else }}off (the API runs the Jira sync itself; JIRA_SYNC_RUNNER=inline){{ end }}
+  automation   {{ if $aw.enabled }}on — {{ $automation }}, {{ int $aw.replicas }} replica{{ if ne (int $aw.replicas) 1 }}s{{ end }}, heap {{ $aw.heapMb }} MB (AUTOMATION_RUNNER=external){{ else }}in the API process (AUTOMATION_RUNNER=inline; automationWorker.enabled=true for its own pod){{ end }}
+  migrations   {{ if $v.migrations.enabled }}pre-install/pre-upgrade Job, MIGRATE_ON_BOOT=manual{{ else }}at boot (MIGRATE_ON_BOOT=auto){{ end }}
+  backups      {{ if $v.backup.enabled }}nightly "{{ $v.backup.schedule }}"{{ if $v.backup.suspend }} (suspended){{ end }} -> PVC {{ include "tasksense.backupClaimName" . }}, kept {{ $v.backup.retentionDays }} days{{ if and $v.migrations.enabled $v.migrations.backupBeforeUpgrade }}; dump before every upgrade{{ end }}{{ else }}off{{ end }}
+  security     {{ if include "tasksense.isOpenShift" . }}OpenShift posture (uid/fsGroup from the SCC){{ else }}Kubernetes posture (runAsUser {{ $v.podSecurityContext.runAsUser | default 1001 }}){{ end }}; AGENT_EXECUTOR=off; sessions {{ $v.config.sessionTtlHours }}h; Swagger {{ ternary "on" "off" (eq (toString $v.config.swaggerEnabled) "true") }}
+
+1. Watch it come up:
+
+     kubectl -n {{ $ns }} rollout status deploy/{{ $fullname }} --timeout=10m
+{{- if $v.worker.enabled }}
+     kubectl -n {{ $ns }} rollout status deploy/{{ $worker }}
+{{- end }}
+{{- if $v.jiraSync.enabled }}
+     kubectl -n {{ $ns }} rollout status deploy/{{ $sync }}
+{{- end }}
+{{- if $aw.enabled }}
+     kubectl -n {{ $ns }} rollout status deploy/{{ $automation }}
+{{- end }}
+{{- if $v.migrations.enabled }}
+
+2. Schema migrations ran in a Job before the pod started. If the release failed
+   there, the reason is in its log (the Job is kept for {{ $v.migrations.ttlSecondsAfterFinished }}s):
+
+     kubectl -n {{ $ns }} logs job/{{ $migrate }}
+{{- if .Release.IsUpgrade }}
+{{- if include "tasksense.preUpgradeBackup" . }}
+
+   The database was dumped first:
+
+     kubectl -n {{ $ns }} logs job/{{ $preBackup }}
+{{- else if and $v.backup.enabled $v.migrations.backupBeforeUpgrade }}
+
+   NOTE: no pre-upgrade dump was taken this time — the backups volume is
+   created by this revision. Every later upgrade takes one.
+{{- end }}
+{{- end }}
+{{- else }}
+
+2. Migrations run when the API boots (migrations.enabled=false); its log shows them:
+
+     kubectl -n {{ $ns }} logs deploy/{{ $fullname }}
+{{- end }}
+
+3. Reach it:
+{{- if $v.ingress.enabled }}
+{{- range $h := $v.ingress.hosts }}
+     http{{ if $v.ingress.tls }}s{{ end }}://{{ if kindIs "string" $h }}{{ $h }}{{ else }}{{ $h.host }}{{ end }}
+{{- else }}
+     {{ $v.appUrl }}
+{{- end }}
+{{- else if $v.route.enabled }}
+     https://{{ $v.route.host | default (include "tasksense.appHost" .) | default "<generated>" }}
+     kubectl -n {{ $ns }} get route {{ $fullname }} -o jsonpath='{.spec.host}{"\n"}'
+{{- else }}
+     No Ingress or Route is enabled. To try it from this machine:
+
+     kubectl -n {{ $ns }} port-forward svc/{{ $fullname }} 8080:{{ $v.service.port }}
+     curl -s http://localhost:8080/api/v1/health/ready
+{{- end }}
+
+4. Check it end to end:
+
+     helm test {{ .Release.Name }} -n {{ $ns }} --logs
+{{- if $v.firstAdminEmail }}
+
+5. {{ $v.firstAdminEmail }} is the administrator of the new workspace (first
+   install only) and has NO password: sign in through your identity provider
+   or directory (Admin → Authentication), or register with that address to set
+   one. No default credential ships with the product.
+{{- end }}
+{{- /* ── warnings ── */}}
+{{- if include "tasksense.fromV1" . }}
+
+UPGRADE FROM 1.x: done before these pods started —{{ if and $v.upgrade.backupMongo $v.backup.enabled }} 1.x's mongodump
+  (pre-v2-mongodump-*.archive.gz on the backups claim),{{ end }} the schema, and{{ if $v.upgrade.importData }} the
+  import (logs: kubectl -n {{ $ns }} logs job/{{ include "tasksense.suffixedName" (dict "root" $ "suffix" "v1-import") }} --all-containers){{ else }} no import
+  (upgrade.importData=false: 2.0 starts empty){{ end }}. 1.x's MongoDB was only read.
+  Back to 1.x: helm rollback {{ .Release.Name }} <the 1.x revision> -n {{ $ns }}.
+  Before the next upgrade, set upgrade.fromV1=false.
+{{- end }}
+{{- if include "tasksense.rollingUpdate" . }}
+
+NOTE: strategy RollingUpdate — an upgrade starts each new API pod and stops an
+  old one only once it is ready, so there is no outage; two releases serve
+  side by side meanwhile. For a release whose notes say it is NOT rolling-safe,
+  upgrade with --set strategy.type=Recreate. docs/08-UPGRADE.md
+{{- if include "tasksense.dataNodeAffinityTerm" . }}
+  The data volume is ReadWriteOnce, so the new pod is scheduled onto the node
+  that holds it: that node needs room for one more API pod during an upgrade
+  (resources.requests), or the rollout waits with the old pod still serving.
+{{- end }}
+{{- else }}
+
+NOTE: strategy Recreate — an upgrade stops the API before the new pod starts,
+  a short outage. Upgrades without an outage (RollingUpdate, the default) need
+  a persistent ReadWriteOnce or ReadWriteMany data volume. docs/08-UPGRADE.md
+{{- end }}
+{{- if include "tasksense.redisConfigured" . }}
+
+NOTE: redis.* is configured. TaskSense 2.0 does not use Redis (kept for a
+  possible later use); nothing depends on it being reachable.
+{{- end }}
+{{- if and $v.existingSecret (not $v.appUrl) }}
+
+WARNING: appUrl is empty, so APP_URL and CORS_ALLOWED_ORIGINS must be keys of
+  the Secret {{ $v.existingSecret }} (the chart 1.0 layout). Set appUrl instead.
+{{- end }}
+{{- if not $v.persistence.enabled }}
+
+WARNING: persistence is off. Uploaded files and staged imports live in the pod
+  and disappear when it restarts. Trials only.
+{{- else }}
+{{- $sizeValue := $v.persistence.size }}
+{{- if not $v.persistence.existingClaim }}
+{{- $pvc := lookup "v1" "PersistentVolumeClaim" $ns (include "tasksense.dataClaimName" .) }}
+{{- $current := dig "spec" "resources" "requests" "storage" "" ($pvc | default (dict)) }}
+{{- if and $current (ne (toString $current) (toString $v.persistence.size)) }}
+{{- $sizeValue = $current }}
+
+NOTE: the data claim {{ include "tasksense.dataClaimName" . }} keeps its size ({{ $current }}); persistence.size is
+  {{ $v.persistence.size }}. The chart never resizes a bound claim. To grow it, where the
+  storage class allows expansion:
+  kubectl -n {{ $ns }} patch pvc {{ include "tasksense.dataClaimName" . }} -p '{"spec":{"resources":{"requests":{"storage":"{{ $v.persistence.size }}"}}}}'
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not $v.backup.enabled }}
+
+Backups are not scheduled by the chart. Point your own tooling at PostgreSQL and
+  the data volume, or set backup.enabled=true — and since migrations are
+  forward-only, take a dump before every upgrade. docs/07-BACKUP-DR.md
+{{- else }}
+
+The backup CronJob dumps the database only. Snapshot the data volume
+  ({{ include "tasksense.dataClaimName" . }}) with your storage tooling. A backup you have never restored is a hypothesis.
+{{- end }}
+{{- if not $v.networkPolicy.enabled }}
+
+networkPolicy is off. The application makes outbound requests to URLs an
+  administrator configures (webhooks, importers, model endpoints); the policy
+  bounds them at the network layer. Worth turning on — see values.yaml.
+{{- end }}
+{{- if eq (toString $v.config.swaggerEnabled) "true" }}
+
+NOTE: the Swagger UI is on (/api/v1/swagger). Production installs usually turn it off: config.swaggerEnabled=false.
+{{- end }}
+{{- if eq (include "tasksense.str" $v.config.sessionTtlHours) "0" }}
+
+WARNING: config.sessionTtlHours=0 — sign-ins never expire.
+{{- end }}
+{{- if eq (toString $v.image.tag) "latest" }}
+
+WARNING: image.tag=latest — a restart can land on a different version than the
+  migrations ran for. Pin a version.
+{{- end }}
+
+Docs: docs/02-INSTALL-KUBERNETES.md, docs/03-INSTALL-OPENSHIFT.md — support: info@yurdtech.az

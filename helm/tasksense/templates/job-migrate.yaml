@@ -1,0 +1,85 @@
+{{- include "tasksense.validate" . -}}
+{{- if .Values.migrations.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "tasksense.suffixedName" (dict "root" $ "suffix" "migrate") }}
+  labels: {{- include "tasksense.labels" (dict "root" $ "component" "migrate") | nindent 4 }}
+  annotations:
+    # Before the new pods, on install and on upgrade: `tasksense-migrate up`.
+    # The processes run with MIGRATE_ON_START=false, so this Job is what makes
+    # the schema ready — once, from one place.
+    #
+    # The migrator is safe under concurrency on its own (it takes a PostgreSQL
+    # advisory lock), so this is not what prevents a double-apply. What it
+    # buys is that a failed migration fails the *upgrade*, visibly, instead of
+    # leaving the pods crash-looping while the release reports success.
+    #
+    # Weight -5: after the hook config copies (-10), 1.x's mongodump on an
+    # upgrade from 1.x (-9) and the pre-upgrade dump (-8); before the import
+    # from 1.x (-4). Keep `helm --timeout` above activeDeadlineSeconds.
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    # Kept after success so its log can be read; ttlSecondsAfterFinished
+    # removes it, and the next upgrade replaces it.
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: {{ int .Values.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ int .Values.migrations.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ int .Values.migrations.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      # NOT the API's labels: a pod carrying them would be selected by the
+      # Service and receive user traffic.
+      labels: {{- include "tasksense.componentPodLabels" (dict "root" $ "component" "migrate") | nindent 8 }}
+      {{- with .Values.migrations.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "tasksense.hookServiceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "tasksense.imagePullSecrets" (dict "root" $ "hook" true) | nindent 6 }}
+      {{- include "tasksense.appPodSecurityContext" . | nindent 6 }}
+      containers:
+        - name: migrate
+          image: {{ include "tasksense.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["tasksense-migrate", "up"]
+          {{- include "tasksense.containerSecurityContext" . | nindent 10 }}
+          env: {{- include "tasksense.processEnv" (dict "root" $ "role" "migrate" "heapMb" .Values.migrations.heapMb) | nindent 12 }}
+          # The hook copies, not the release's ConfigMap/Secret — those do not
+          # exist yet when hooks run on a first install (hook-resources.yaml).
+          {{- include "tasksense.envFrom" (dict "root" $ "hook" true) | nindent 10 }}
+          resources: {{- toYaml .Values.migrations.resources | nindent 12 }}
+          volumeMounts:
+            # TMPDIR=/app/data/tmp, like the API — but the data claim may not
+            # exist yet on a first install, and migrations stage nothing, so it
+            # is scratch space here.
+            - name: scratch
+              mountPath: /app/data/tmp
+            - name: tmp
+              mountPath: /tmp
+            {{- include "tasksense.certsMount" . | nindent 12 }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: scratch
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- include "tasksense.certsVolume" (dict "root" $ "hook" true) | nindent 8 }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

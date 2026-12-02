@@ -1,0 +1,286 @@
+# TaskSense alerting rules — for Docker Compose and for Kubernetes.
+# TaskSense 2.0.0 and later (PostgreSQL). The 1.x rules (MongoDB, Redis,
+# event-loop metrics) do not apply to 2.0.
+#
+# Kubernetes, with the Prometheus Operator:
+#   kubectl apply -n <monitoring-namespace> -f examples/prometheus-alerts.yaml
+#
+# Plain Prometheus (the usual Compose setup): copy everything under `spec:`
+# — the `groups:` list — into a rules file listed in `rule_files:`, then
+#   promtool check rules <that file>
+#
+# Where each metric comes from — not all of them are TaskSense's own:
+#
+#   tasksense_*                        TaskSense, GET /api/v1/metrics (Bearer METRICS_TOKEN).
+#                                      Only the API processes export metrics; the sync,
+#                                      automation and import workers answer /live and /ready
+#                                      on their own port and export none. With several API
+#                                      processes scrape each one (docs/09-MONITORING.md).
+#   up                                 Prometheus itself, for the TaskSense scrape job.
+#   probe_success                      blackbox_exporter probing /api/v1/health/ready
+#                                      (readiness is not a metric). Module config:
+#                                      docs/09-MONITORING.md.
+#   tasksense_backup_last_success_timestamp_seconds
+#                                      NOT exported by TaskSense. Written by your backup
+#                                      cron through node_exporter's textfile collector
+#                                      (Compose) — the line is in docs/07-BACKUP-DR.md.
+#   kube_* / kubelet_*                 kube-state-metrics and the kubelet (Kubernetes only).
+#
+# PostgreSQL itself (connections against max_connections, replication, disk) is
+# best watched with your own exporter, e.g. postgres_exporter, and your DBAs'
+# rules; these rules cover what TaskSense sees of it.
+#
+# Job and label names: the expressions match a scrape job whose name contains
+# "tasksense" and a probe job named "tasksense-health". Rename to match yours.
+#
+# The thresholds are deliberately loose. Tighten them once you know what normal
+# looks like on your hardware; an alert that fires during every backup window
+# is an alert people learn to close.
+
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tasksense
+  labels:
+    app.kubernetes.io/name: tasksense
+    # Match your Prometheus's ruleSelector, e.g. release: kube-prometheus-stack
+spec:
+  groups:
+    # ── Outages ──────────────────────────────────────────────────────────────
+    - name: tasksense.availability
+      rules:
+        - alert: TaskSenseDown
+          expr: up{job=~".*tasksense.*"} == 0 or absent(up{job=~".*tasksense.*"})
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: TaskSense is not answering its metrics scrape
+            description: >-
+              Nothing has answered for 2 minutes. With one API process this is
+              the whole service; with several, it is the process named by the
+              instance label and the others keep serving. Check the container
+              or pod, then /api/v1/health/ready — if that fails, the cause is
+              usually PostgreSQL.
+            runbook: docs/10-TROUBLESHOOTING.md
+
+        - alert: TaskSensePostgresDown
+          expr: tasksense_postgres_up == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: TaskSense cannot reach PostgreSQL
+            description: >-
+              PostgreSQL is TaskSense's only data store and there is no
+              fallback, so the application can serve nothing.
+              /api/v1/health/ready is already answering 503. The application
+              log names the reason: network, credentials, TLS, or too many
+              clients.
+            runbook: docs/10-TROUBLESHOOTING.md
+
+        - alert: TaskSenseHealthProbeFailing
+          # blackbox_exporter, module tasksense_ready (docs/09-MONITORING.md).
+          expr: probe_success{job="tasksense-health"} == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: TaskSense readiness is failing
+            description: >-
+              /api/v1/health/ready is not answering 200. Either PostgreSQL does
+              not answer (then TaskSensePostgresDown or TaskSenseDown is usually
+              firing too), or a schema migration failed half-way and is marked
+              dirty — then every process reports not ready until an operator
+              resolves it with tasksense-migrate force (docs/10-TROUBLESHOOTING.md).
+            runbook: docs/10-TROUBLESHOOTING.md
+
+    # ── Errors, latency and the connection pool ──────────────────────────────
+    - name: tasksense.performance
+      rules:
+        - alert: TaskSenseErrorRate
+          expr: >-
+            (
+              sum(rate(tasksense_http_requests_total{status=~"5.."}[10m]))
+                /
+              sum(rate(tasksense_http_requests_total[10m]))
+            ) > 0.05
+            and sum(rate(tasksense_http_requests_total[10m])) > 0.1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: More than 5% of TaskSense requests are failing
+            description: >-
+              Every 5xx is logged at ERROR as "request failed" with its cause
+              and a requestId. Search the log for that id to follow one request
+              end to end.
+
+        - alert: TaskSenseSlowRequests
+          # The live-update streams are not in this histogram at all. The
+          # long-running import, export, backup and attachment routes are
+          # excluded: their duration is the size of what they move.
+          expr: >-
+            histogram_quantile(0.95,
+              sum by (le) (rate(tasksense_http_request_duration_seconds_bucket{route!~".*(import|export|backup|attachments).*"}[10m]))
+            ) > 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: TaskSense p95 request latency is above 1 s
+            description: >-
+              Most often the database: an undersized PostgreSQL (memory,
+              shared_buffers, disk) or a slow network path to it. If
+              tasksense_pg_pool_acquires_waited_total climbs at the same time,
+              requests are queueing for connections. Check the server's own
+              metrics before adding CPU to TaskSense. See docs/11-SIZING.md.
+
+        - alert: TaskSensePgPoolExhausted
+          # A checkout that was given up: the request's deadline passed while
+          # every connection of the pool was busy.
+          expr: increase(tasksense_pg_pool_acquires_canceled_total[10m]) > 0
+          for: 0m
+          labels:
+            severity: warning
+          annotations:
+            summary: Requests gave up waiting for a PostgreSQL connection
+            description: >-
+              Every connection in the pool (DB_MAX_CONNS per process) was busy
+              for longer than a request may wait. Look for slow statements on
+              the database side (pg_stat_activity) before raising the pool size
+              — and mind the connection budget: processes × (DB_MAX_CONNS + 3)
+              must stay under max_connections (docs/16-EXTERNAL-DATABASES.md).
+
+        - alert: TaskSensePgPoolSaturated
+          expr: >-
+            (tasksense_pg_connections_in_use / tasksense_pg_connections_max) > 0.9
+            and tasksense_pg_connections_max > 0
+          for: 10m
+          labels:
+            severity: info
+          annotations:
+            summary: "{{ $labels.instance }} has used over 90% of its PostgreSQL pool for 10 minutes"
+            description: >-
+              Not an outage yet, but the next burst queues. Usually slow
+              statements holding connections; sometimes a pool sized too small
+              for the load.
+
+    # ── Backups ──────────────────────────────────────────────────────────────
+    - name: tasksense.backup
+      rules:
+        - alert: TaskSenseBackupTooOld
+          # Compose: written by the backup cron (docs/07-BACKUP-DR.md).
+          # 26 h = the 24 h RPO plus room for one slow night.
+          expr: time() - tasksense_backup_last_success_timestamp_seconds > 26 * 3600
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: The last successful TaskSense backup is {{ $value | humanizeDuration }} old
+            description: >-
+              The recovery point objective is 24 hours. Check the cron log
+              (/var/log/tasksense-backup.log) and the backup target's free space.
+
+        - alert: TaskSenseBackupCronJobTooOld
+          # Kubernetes: the chart's backup CronJob, through kube-state-metrics.
+          expr: time() - kube_cronjob_status_last_successful_time{cronjob=~".*tasksense.*backup.*"} > 26 * 3600
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: The TaskSense backup CronJob has not succeeded for {{ $value | humanizeDuration }}
+            description: >-
+              kubectl get jobs -n <namespace> and the last Job's logs say why.
+              The pg_dump files land on the backup PVC; check its free space too.
+
+    # ── Licence ──────────────────────────────────────────────────────────────
+    - name: tasksense.licence
+      rules:
+        - alert: TaskSenseLicenceExpiring
+          # -1 means there is no date to count to; tasksense_license_perpetual
+          # and tasksense_license_valid say which reason applies.
+          expr: tasksense_license_expires_in_days >= 0 and tasksense_license_expires_in_days < 30
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: TaskSense licence expires in {{ $value }} days
+            description: >-
+              On expiry the instance drops to free-tier limits — 10 accounts and
+              500 automation runs a month. Data is never blocked and nobody is
+              signed out; the limits simply come back. Renew at info@yurdtech.az.
+
+        - alert: TaskSenseLicenceExpired
+          expr: tasksense_license_expired == 1
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: The TaskSense licence has expired
+            description: >-
+              Free-tier limits are in force. Your data is untouched and still
+              fully accessible. Renew at info@yurdtech.az.
+
+        - alert: TaskSenseLicenceInvalid
+          expr: tasksense_license_invalid == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: TaskSense has a licence key it cannot verify
+            description: >-
+              The signature does not check out — almost always a key copied
+              short. It must start with tsl_ and include everything after it.
+
+        - alert: TaskSenseSeatsOverLimit
+          # Reported, not enforced: on-premise nobody is turned away at the seat
+          # count. This is a number to renew against, not an incident.
+          expr: tasksense_seats_over_limit > 0
+          for: 6h
+          labels:
+            severity: info
+          annotations:
+            summary: TaskSense is {{ $value }} seats over its licensed count
+            description: >-
+              Everyone keeps working. Get in touch about a renewal covering the
+              larger headcount.
+
+        - alert: TaskSenseSeatsNearLimit
+          expr: tasksense_seats_limit > 0 and (tasksense_seats_used / tasksense_seats_limit) > 0.9
+          for: 30m
+          labels:
+            severity: info
+          annotations:
+            summary: TaskSense is at {{ $value | humanizePercentage }} of its licensed seats
+
+    # ── Kubernetes only (kube-state-metrics, kubelet) ────────────────────────
+    # Harmless on Compose — the series do not exist, so these never fire.
+    - name: tasksense.kubernetes
+      rules:
+        - alert: TaskSenseRestarting
+          expr: increase(kube_pod_container_status_restarts_total{pod=~".*tasksense.*"}[15m]) > 2
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} / {{ $labels.container }} is restarting repeatedly"
+            description: >-
+              Usually memory: the container limit is too small, or heapMb
+              (GOMEMLIMIT) is too close to it, so the kernel kills the process.
+              Or a worker cannot reach PostgreSQL. The log line before each
+              restart, or the pod's last state (OOMKilled), says which.
+
+        - alert: TaskSenseDataVolumeFilling
+          expr: >-
+            kubelet_volume_stats_available_bytes{persistentvolumeclaim=~".*tasksense.*"}
+              /
+            kubelet_volume_stats_capacity_bytes{persistentvolumeclaim=~".*tasksense.*"} < 0.15
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "PVC {{ $labels.persistentvolumeclaim }} has less than 15% free"
+            description: >-
+              The data volume holds attachments and the upload staging area
+              (/app/data/tmp). The backup PVC holds the nightly pg_dump files.

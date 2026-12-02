@@ -1,0 +1,378 @@
+# TaskSense 2.0 — on-premise stack (Docker Compose ≥ 2.20, or Podman with the
+# docker-compose provider).
+#
+#   cp .env.example .env && chmod 600 .env && $EDITOR .env
+#   ../scripts/preflight.sh
+#   ../scripts/install.sh
+#
+# You never edit this file. Everything — including using your own PostgreSQL
+# and the separate worker processes — is a setting in .env:
+#
+#   COMPOSE_PROFILES=bundled-postgres,jira-sync     the default: PostgreSQL beside the app
+#   COMPOSE_PROFILES=jira-sync                      your own PostgreSQL (set DATABASE_URL)
+#   COMPOSE_PROFILES=bundled-postgres,jira-sync,import-worker
+#                                                   plus a separate import process
+#   COMPOSE_PROFILES=bundled-postgres,jira-sync,replicas
+#                                                   several API processes behind a load
+#                                                   balancer (docker-compose.replicas.yml)
+#
+# Services, in start order:
+#
+#   postgres  (profile bundled-postgres)  the bundled database. No published port.
+#   migrate   one-shot: `tasksense-migrate up`, then exits 0. Every `up` runs it;
+#             with nothing pending it is a one-second no-op.
+#   app       the API and the web UI on one port (WORKER_ROLE=all: and every
+#             background workload). Starts only after migrate succeeded, so a
+#             failed migration never serves traffic.
+#   sync      (profile jira-sync)  the Jira sync: the two-way sync's queue and
+#             full migrations, nothing user-facing (WORKER_ROLE=sync).
+#   worker    (profile import-worker)  imports, nothing user-facing
+#             (WORKER_ROLE=worker).
+#
+# Only for the upgrade from 1.x (scripts/upgrade.sh --from-v1, import-v1.sh):
+#
+#   mongo         (profile v1-mongo)  the 1.x bundled MongoDB on its own volume,
+#                 started read for the import and stopped again. Nothing writes
+#                 to it: rolling back to 1.x finds it exactly as 1.x left it.
+#   mongo-import  (profile v1-import)  one-shot `tasksense-mongo-import`.
+#
+# 2.0 keeps no state in a process: sessions, sign-in tickets, rate-limit
+# counters, live-update fan-out (LISTEN/NOTIFY) and the background queue (an
+# outbox) are in PostgreSQL. Several API processes are the replicas profile —
+# no Redis needed. See docs/15-SCALING-AND-HA.md.
+#
+# Put your own reverse proxy in front for TLS — see docs/01-INSTALL-COMPOSE.md.
+# No container reaches the internet: everything the application talks to
+# (identity, mail, object storage, language models) is a host you configure.
+
+name: tasksense
+
+# Docker's json-file driver is unbounded by default; a busy API fills the disk
+# over months without this. 50 MB × 5 files = 250 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+# What app, the workers and migrate share: one image, one configuration file,
+# one data volume, the same hardening.
+#
+# `env_file` names TASKSENSE_ENV_FILE so the scripts — and a configuration kept
+# outside this directory, e.g. /etc/tasksense/tasksense.env — can point compose
+# at it. Unset, it is the .env beside this file, which is the normal case.
+x-tasksense: &tasksense
+  image: ${TASKSENSE_IMAGE:-ghcr.io/meiksense/mks-tasksense}:${TASKSENSE_VERSION:?set TASKSENSE_VERSION in .env}
+  env_file: ${TASKSENSE_ENV_FILE:-.env}
+  logging: *logging
+  volumes:
+    # Uploads, the nightly in-app archives and the staging directory for large
+    # uploads (TMPDIR below). The same volume 1.x used (it was mounted at
+    # /app/api/data there): an upgrade keeps every attachment.
+    - app-data:/app/data
+    # Your internal CA, for PostgreSQL TLS, SMTP, OIDC and an LLM gateway.
+    # Read-only, and empty unless you put something there — see certs/README.md.
+    - ./certs:/certs:ro
+  # The image runs as a non-root user (uid 1001, gid 0) and holds no shell;
+  # these close the rest. The root filesystem is read-only: the data volume
+  # and a small /tmp are the only writable paths.
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=256m
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+# Not overridable from .env: these describe the stack, not the site.
+#
+# DEPLOYMENT_MODE=onprem makes the application refuse to start on a
+# configuration that would be merely unwise in the hosted product — a short
+# STORAGE_SECRET, demo sign-in, a cloud mail API.
+#
+# DATABASE_URL: yours when set in .env, the bundled one otherwise. (`environment`
+# outranks `env_file`, so the fallback has to be spelled out here or a URL in
+# .env would be silently replaced.)
+#
+# TMPDIR: uploads are staged in the OS temp directory before they are stored.
+# /tmp is a small tmpfs on purpose, so the staging directory lives on the
+# data volume.
+#
+# SSL_CERT_DIR: every certificate under /certs (compose/certs) is trusted in
+# addition to the system roots — what NODE_EXTRA_CA_CERTS did in 1.x.
+#
+# GOMEMLIMIT: the Go runtime's soft memory limit, from APP_HEAP_MB (the 1.x
+# name). Keep it at about 80% of APP_MEMORY_LIMIT.
+x-stack-env: &stack-env
+  DEPLOYMENT_MODE: onprem
+  APP_ENV: production
+  PORT: "3000"
+  DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-tasksense}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-tasksense}?sslmode=disable}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-${APP_URL:-}}
+  STORAGE_LOCAL_ROOT: /app/data/uploads
+  BACKUP_DIR: /app/data/backups
+  TMPDIR: /app/data/tmp
+  SSL_CERT_DIR: /certs
+  # The migrate service applies them; a process never migrates on its own.
+  MIGRATE_ON_START: "false"
+  GOMEMLIMIT: ${APP_HEAP_MB:-1536}MiB
+
+# "Wait for the bundled PostgreSQL to be healthy — if it is part of this
+# deployment." With bundled-postgres removed from COMPOSE_PROFILES there is no
+# postgres service, and `required: false` turns the dependency into a no-op
+# instead of an invalid project. This is what lets one file serve both layouts.
+x-postgres-ready: &postgres-ready
+  postgres:
+    condition: service_healthy
+    required: false
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres}:${POSTGRES_VERSION:-17-alpine}
+    container_name: tasksense-postgres
+    profiles: ["bundled-postgres"]
+    restart: unless-stopped
+    environment:
+      # Not `${POSTGRES_PASSWORD:?…}`: compose interpolates the whole file before
+      # it decides which services run, and an installation using its own
+      # PostgreSQL leaves it empty on purpose. scripts/preflight.sh enforces it
+      # where it matters.
+      #
+      # PostgreSQL reads these ONLY when it initialises an empty data volume.
+      # Changing them later does not change the existing role — see
+      # docs/10-TROUBLESHOOTING.md, "password authentication failed".
+      POSTGRES_USER: ${POSTGRES_USER:-tasksense}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-tasksense}
+      # scram-sha-256 for every connection, the network ones included.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
+    # Sized for the container's limit, not the host's RAM: shared_buffers about
+    # a quarter of POSTGRES_MEMORY_LIMIT. docs/11-SIZING.md
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-512MB}
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-200}
+      - -c
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-1536MB}
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+    # No `ports:` on purpose. The database is reachable only over the internal
+    # compose network. To inspect it: docker exec -it tasksense-postgres psql -U tasksense
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -h 127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+    # A clean shutdown writes a checkpoint; the 10 s default can cut it short.
+    stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "${POSTGRES_CPU_LIMIT:-2}"
+          memory: ${POSTGRES_MEMORY_LIMIT:-2g}
+    logging: *logging
+
+  migrate:
+    <<: *tasksense
+    container_name: tasksense-migrate
+    command: ["tasksense-migrate", "up"]
+    # One-shot. It exits when the schema is current; restarting it would loop.
+    restart: "no"
+    environment:
+      <<: *stack-env
+    # The image's baked healthcheck probes the HTTP server, which this job never
+    # starts — without this it would sit at "unhealthy" after a clean run.
+    healthcheck:
+      disable: true
+    depends_on: *postgres-ready
+    deploy:
+      resources:
+        limits:
+          cpus: "${APP_CPU_LIMIT:-2}"
+          memory: ${APP_MEMORY_LIMIT:-2g}
+
+  app:
+    <<: *tasksense
+    container_name: tasksense-app
+    restart: unless-stopped
+    command: ["tasksense-worker"]
+    environment:
+      <<: *stack-env
+      # `all` runs every workload in this process. With the import-worker or
+      # replicas profile it is `api` — scripts/preflight.sh refuses otherwise.
+      WORKER_ROLE: ${WORKER_ROLE:-all}
+      # `inline` runs the Jira sync in this process. With the jira-sync profile
+      # on it must be `external` — scripts/preflight.sh refuses otherwise.
+      JIRA_SYNC_RUNNER: ${JIRA_SYNC_RUNNER:-inline}
+      # The automation rules run here unless a separate automation process
+      # does (Helm's automation worker; compose has none).
+      AUTOMATION_RUNNER: inline
+    ports:
+      # Bound to the loopback interface so only the reverse proxy on this host
+      # can reach it. Docker writes its own iptables rules ahead of the host
+      # firewall's, so a plain "3000:3000" would be reachable from the network
+      # even with the port denied in ufw/firewalld.
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-3000}:3000"
+    depends_on:
+      <<: *postgres-ready
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # Readiness: fails while PostgreSQL is unreachable, which is what an
+      # operator (and `docker ps`) should see.
+      test: ["CMD", "tasksense-healthcheck", "http://127.0.0.1:3000/api/v1/health"]
+      interval: 30s
+      timeout: 6s
+      start_period: 30s
+      retries: 3
+    # Time for in-flight requests, live-update streams and running jobs to
+    # finish on `docker compose stop` before the process is killed.
+    stop_grace_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: "${APP_CPU_LIMIT:-2}"
+          memory: ${APP_MEMORY_LIMIT:-2g}
+
+  sync:
+    <<: *tasksense
+    container_name: tasksense-sync
+    profiles: ["jira-sync"]
+    restart: unless-stopped
+    command: ["tasksense-worker"]
+    environment:
+      <<: *stack-env
+      # Forced: this process runs the Jira sync and nothing user-facing. Its
+      # queue items are claimed in PostgreSQL, so a process that dies hands
+      # them to the next start.
+      WORKER_ROLE: sync
+      SYNC_WORKER_PORT: "3100"
+      GOMEMLIMIT: ${SYNC_HEAP_MB:-1536}MiB
+    # No `ports:` — 3100 answers /live and /ready inside the compose network only.
+    depends_on:
+      <<: *postgres-ready
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "tasksense-healthcheck", "http://127.0.0.1:3100/ready"]
+      interval: 30s
+      timeout: 6s
+      start_period: 30s
+      retries: 3
+    stop_grace_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: "${SYNC_CPU_LIMIT:-1}"
+          memory: ${SYNC_MEMORY_LIMIT:-2g}
+
+  worker:
+    <<: *tasksense
+    container_name: tasksense-worker
+    profiles: ["import-worker"]
+    restart: unless-stopped
+    command: ["tasksense-worker"]
+    environment:
+      <<: *stack-env
+      # Forced: this process runs imports and nothing else, so a large import
+      # cannot take the API down with it.
+      WORKER_ROLE: worker
+      AUTOMATION_WORKER_PORT: "3200"
+      GOMEMLIMIT: ${WORKER_HEAP_MB:-3072}MiB
+    depends_on:
+      <<: *postgres-ready
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "tasksense-healthcheck", "http://127.0.0.1:3200/ready"]
+      interval: 30s
+      timeout: 6s
+      start_period: 30s
+      retries: 3
+    stop_grace_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: "${WORKER_CPU_LIMIT:-2}"
+          memory: ${WORKER_MEMORY_LIMIT:-4g}
+
+  # ── The upgrade from 1.x only ─────────────────────────────────────────────
+  # The 1.x bundled MongoDB, exactly as 1.x defined it, on the volume 1.x
+  # wrote: scripts/upgrade.sh --from-v1 and scripts/import-v1.sh start it for
+  # the import and stop it afterwards. Never in COMPOSE_PROFILES.
+  mongo:
+    image: ${MONGO_IMAGE:-mongo}:${MONGO_VERSION:-7}
+    container_name: tasksense-mongo
+    profiles: ["v1-mongo"]
+    restart: "no"
+    command: ["--auth", "--bind_ip_all", "--wiredTigerCacheSizeGB", "${MONGO_CACHE_GB:-1}"]
+    environment:
+      # Read by MongoDB only when it creates an EMPTY volume — never here, where
+      # the volume is 1.x's. They are what the import signs in with.
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--norc", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+    stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "${MONGO_CPU_LIMIT:-2}"
+          memory: ${MONGO_MEMORY_LIMIT:-2g}
+    logging: *logging
+
+  # `docker compose run --rm mongo-import preflight|load|reconcile …` — the
+  # scripts pass the flags. It reads MONGODB_URI (yours, or the bundled 1.x
+  # MongoDB's) and MONGODB_DB, and STORAGE_SECRET, which must be 1.x's.
+  mongo-import:
+    <<: *tasksense
+    container_name: tasksense-mongo-import
+    profiles: ["v1-import"]
+    restart: "no"
+    entrypoint: ["tasksense-mongo-import"]
+    command: ["--help"]
+    environment:
+      <<: *stack-env
+      MONGODB_URI: ${MONGODB_URI:-mongodb://${MONGO_USER:-}:${MONGO_PASSWORD:-}@mongo:27017/?authSource=admin}
+      MONGODB_DB: ${MONGODB_DB:-tasksense}
+      GOMEMLIMIT: ${WORKER_HEAP_MB:-3072}MiB
+    healthcheck:
+      disable: true
+    depends_on:
+      <<: *postgres-ready
+      mongo:
+        condition: service_healthy
+        required: false
+    deploy:
+      resources:
+        limits:
+          cpus: "${WORKER_CPU_LIMIT:-2}"
+          memory: ${WORKER_MEMORY_LIMIT:-4g}
+
+volumes:
+  app-data:
+    name: tasksense-app-data
+  postgres-data:
+    name: tasksense-postgres-data
+  # 1.x's database. 2.0 never writes to it; kept for the import and for a
+  # rollback to 1.x.
+  mongo-data:
+    name: tasksense-mongo-data

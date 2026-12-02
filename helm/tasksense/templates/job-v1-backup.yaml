@@ -1,0 +1,92 @@
+{{- include "tasksense.validate" . -}}
+{{- if and (include "tasksense.fromV1" .) .Values.upgrade.backupMongo .Values.backup.enabled }}
+# The upgrade from 1.x, step 1: 1.x's own backup — a mongodump of the 1.x
+# database onto the backups claim, before anything else runs. MongoDB is only
+# read, here and by the import; this file is what a rollback to 1.x restores
+# if it ever needs more than the untouched database.
+#
+# Hook order (weights): -10 config copies, -9 this dump, -5 the schema
+# migration on PostgreSQL, -4 the import. A failed dump stops the upgrade
+# before 2.0 has done anything.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "tasksense.suffixedName" (dict "root" $ "suffix" "v1-backup") }}
+  labels: {{- include "tasksense.labels" (dict "root" $ "component" "backup") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-9"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ int .Values.backup.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ int .Values.migrations.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels: {{- include "tasksense.componentPodLabels" (dict "root" $ "component" "backup") | nindent 8 }}
+      {{- with .Values.backup.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "tasksense.hookServiceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "tasksense.imagePullSecrets" (dict "root" $ "hook" true) | nindent 6 }}
+      {{- include "tasksense.v1MongoPodSecurityContext" . | nindent 6 }}
+      containers:
+        - name: mongodump
+          image: {{ include "tasksense.v1MongoImage" . }}
+          imagePullPolicy: IfNotPresent
+          # bash, not sh: /bin/sh in the mongo image is dash, which rejects pipefail.
+          command:
+            - /bin/bash
+            - -c
+            - |
+              {{- include "tasksense.v1DumpScript" . | nindent 14 }}
+          {{- include "tasksense.containerSecurityContext" . | nindent 10 }}
+          env:
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tasksense.hookSecretName" . }}
+                  key: MONGODB_URI
+            - name: MONGODB_DB
+              value: {{ .Values.upgrade.mongodbDatabase | default "tasksense" | quote }}
+            - name: RELEASE_NAME
+              value: {{ .Release.Name | quote }}
+            - name: RELEASE_REVISION
+              value: {{ .Release.Revision | quote }}
+            - name: FROM_VERSION
+              value: {{ include "tasksense.previousVersion" . | default "1.x" | quote }}
+            - name: APP_VERSION
+              value: {{ include "tasksense.appVersion" . | quote }}
+          resources: {{- toYaml .Values.backup.resources | nindent 12 }}
+          volumeMounts:
+            - name: backups
+              mountPath: /backups
+            # In memory: holds the mongodump config file with the URI in it.
+            - name: work
+              mountPath: /work
+            - name: tmp
+              mountPath: /tmp
+            {{- include "tasksense.certsMount" . | nindent 12 }}
+      volumes:
+        - name: backups
+          persistentVolumeClaim:
+            claimName: {{ include "tasksense.backupClaimName" . }}
+        - name: work
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- include "tasksense.certsVolume" (dict "root" $ "hook" true) | nindent 8 }}
+      {{- with .Values.backup.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.backup.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

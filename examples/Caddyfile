@@ -1,0 +1,110 @@
+# TaskSense behind Caddy (2.8 or newer). TaskSense 2.0.0 and later.
+#
+#   sudo cp examples/Caddyfile /etc/caddy/Caddyfile
+#   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#
+# Replace tasksense.corp.internal (it must equal APP_URL in compose/.env). The
+# same five things as examples/nginx.conf, in Caddy's terms:
+#
+#   1. Upstream keep-alive shorter than the application's 120 s. Caddy's own
+#      default idle time is 2 minutes — the same as the application's — so
+#      without the "keepalive 60s" below the two can close at the same moment,
+#      Caddy can send a request down a socket the application is closing, and
+#      an upload fails with a reset.
+#   2. X-Forwarded-For and X-Forwarded-Proto are set by Caddy on every request;
+#      X-Real-IP is added below.
+#   3. The live-update streams are flushed immediately (Caddy does this for
+#      text/event-stream on its own; flush_interval -1 makes it explicit).
+#   4. Upload routes get a 21 GB body limit, everything else 25 MB (the
+#      application's own JSON limit, HTTP_BODY_LIMIT_BYTES, is 10 MB). Caddy
+#      streams request bodies to the application rather than spooling them to
+#      disk, and has no request timeout by default, so nothing else is needed.
+#   5. The access log masks the ?ticket= value and the credential in the path
+#      of the inbound-mail, invite and hook routes. Authorization headers are
+#      already redacted by Caddy unless log_credentials is turned on.
+#
+# The application sets its own Content-Security-Policy, HSTS and frame
+# options, and its own cache headers for /assets/ — do not add a second set.
+
+(tasksense_upstream) {
+	reverse_proxy 127.0.0.1:3000 {
+		header_up X-Real-IP {remote_host}
+		transport http {
+			keepalive 60s
+		}
+	}
+}
+
+tasksense.corp.internal {
+	# By default Caddy obtains and renews a certificate itself, which needs it
+	# to reach a certificate authority. On an isolated network use one from
+	# your internal PKI instead (full chain first, then the key):
+	# tls /etc/ssl/certs/tasksense.crt /etc/ssl/private/tasksense.key
+
+	log {
+		output file /var/log/caddy/tasksense-access.log {
+			roll_size 100MiB
+			roll_keep 10
+		}
+		format filter {
+			wrap json
+			# Masks the ?ticket= value and the path tokens of the inbound-mail,
+			# invite and hook routes (service-desk/inbound is a 1.x route, kept so
+			# the same file serves both). Caddy < 2.8: put this line inside a
+			# "fields { }" block.
+			request>uri regexp "(/api/v1/(?:inbound-mail|service-desk/inbound|invites|automation/hooks)/)[^/?]+|([?&]ticket=)[^&]*" "${1}${2}***"
+		}
+	}
+
+	# Live updates (server-sent events): /api/v1/sync/stream and
+	# /api/v1/agents/events/stream (/api/v1/state/stream is 1.x's, kept so the
+	# same file serves both).
+	@stream path_regexp stream ^/api/v1/(sync|state|agents/events)/stream$
+	handle @stream {
+		reverse_proxy 127.0.0.1:3000 {
+			header_up X-Real-IP {remote_host}
+			flush_interval -1
+			transport http {
+				keepalive 60s
+			}
+		}
+	}
+
+	# Uploads and long-running imports — the same routes as in nginx.conf:
+	# task, document, test-case and automation attachments, staged uploads,
+	# the Jira-compatible attachment route, and the import routes (the Jira
+	# site-backup import follows in 2.x). The application enforces the real
+	# per-route ceilings (the upload caps in Admin → Storage, never above
+	# STORAGE_UPLOAD_CEILING_MB) and answers 413 itself.
+	@upload path_regexp upload ^/(api/v1/(integrations/(jira|confluence|csv)/|import/)|api/v1/(tasks|docs|tests|automation)/[^/]+/attachments/?$|api/v1/attachments/staged/?$|rest/api/[23]/issue/[^/]+/attachments/?$)
+	handle @upload {
+		request_body {
+			max_size 21GB
+		}
+		import tasksense_upstream
+	}
+
+	# Everything else: the web interface and the API.
+	handle {
+		request_body {
+			max_size 25MB
+		}
+		import tasksense_upstream
+	}
+}
+
+# ── Optional: keep a path off the user network ─────────────────────────────
+#
+# Keep SWAGGER_ENABLED=false (recommended). 1.x served a static API reference
+# at /api-docs without sign-in; if your release notes list such a page, or you
+# want any other path reachable only from an internal segment, add inside the
+# site block, ABOVE the other handle blocks (named-matcher handles are tried
+# in the order they appear):
+#
+#	@apidocs {
+#		path /api-docs /api-docs/*
+#		not remote_ip 10.20.0.0/16
+#	}
+#	handle @apidocs {
+#		respond "Forbidden" 403
+#	}

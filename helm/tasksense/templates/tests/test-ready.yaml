@@ -1,0 +1,38 @@
+{{- include "tasksense.validate" . -}}
+# `helm test <release>`: the API answers ready (PostgreSQL reachable, the
+# schema not left dirty by a migration) — through the Service, the way the
+# Ingress / Route reaches it. The image has no shell; its probe binary does
+# the request.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "tasksense.suffixedName" (dict "root" $ "suffix" "test-ready") }}
+  # No part-of label: outside the release's NetworkPolicy (which admits it by
+  # component=test), so it can reach the Service.
+  labels:
+    {{- include "tasksense.componentSelectorLabels" (dict "root" $ "component" "test") | nindent 4 }}
+    app.kubernetes.io/component: test
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  serviceAccountName: {{ include "tasksense.serviceAccountName" . }}
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  {{- include "tasksense.imagePullSecrets" (dict "root" $ "hook" false) | nindent 2 }}
+  {{- include "tasksense.appPodSecurityContext" . | nindent 2 }}
+  containers:
+    - name: ready
+      image: {{ include "tasksense.image" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      {{- include "tasksense.containerSecurityContext" . | nindent 6 }}
+      args:
+        - tasksense-healthcheck
+        - {{ printf "http://%s:%d/api/v1/health/ready" (include "tasksense.fullname" .) (int .Values.service.port) | quote }}
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 64Mi

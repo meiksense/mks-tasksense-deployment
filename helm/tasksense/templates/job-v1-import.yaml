@@ -1,0 +1,103 @@
+{{- include "tasksense.validate" . -}}
+{{- if and (include "tasksense.fromV1" .) .Values.upgrade.importData }}
+{{- $reports := ternary "/backups" "/reports" (eq (toString .Values.backup.enabled) "true") }}
+{{- $prefix := printf "%s/v1-import-rev%d" $reports (int .Release.Revision) }}
+# The upgrade from 1.x, step 3: tasksense-mongo-import copies the 1.x data
+# into the freshly migrated PostgreSQL — after the migration Job (-5), before
+# any 2.0 pod starts. It reads MongoDB and never writes to it.
+#
+#   preflight  (init)  blocking findings stop the upgrade, unless
+#                      upgrade.acceptFindings (the rows are then recorded as
+#                      rejects in mongo_import_rejects, not loaded)
+#   load       (init)  dependency order, COPY batches, a checkpoint per batch;
+#                      --resume continues a run that stopped
+#   reconcile          source = target + rejects for every table, spot checks,
+#                      the read model; a mismatch fails the Job (exit 2)
+#
+# The reports (JSON + Markdown) land on the backups claim with backup.enabled,
+# in the pod's scratch space otherwise; the summary is in each container's log.
+#
+# The target URL is passed as --pg-url (the tool has no environment default
+# for it), expanded by the kubelet from the Secret at start.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "tasksense.suffixedName" (dict "root" $ "suffix" "v1-import") }}
+  labels: {{- include "tasksense.labels" (dict "root" $ "component" "import") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-4"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ int .Values.upgrade.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ int .Values.migrations.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels: {{- include "tasksense.componentPodLabels" (dict "root" $ "component" "import") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "tasksense.hookServiceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "tasksense.imagePullSecrets" (dict "root" $ "hook" true) | nindent 6 }}
+      {{- include "tasksense.appPodSecurityContext" . | nindent 6 }}
+      {{- $env := include "tasksense.v1ImportEnv" . }}
+      initContainers:
+        {{- if not .Values.upgrade.acceptFindings }}
+        - name: preflight
+          image: {{ include "tasksense.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["tasksense-mongo-import", "preflight", "--out", "{{ $prefix }}-preflight.json", "--md", "{{ $prefix }}-preflight.md"]
+          {{- include "tasksense.containerSecurityContext" . | nindent 10 }}
+          env: {{- $env | nindent 12 }}
+          {{- include "tasksense.envFrom" (dict "root" $ "hook" true) | nindent 10 }}
+          resources: {{- toYaml .Values.upgrade.resources | nindent 12 }}
+          volumeMounts: {{- include "tasksense.v1ImportMounts" (dict "root" $ "reports" $reports) | nindent 12 }}
+        {{- end }}
+        - name: load
+          image: {{ include "tasksense.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["tasksense-mongo-import", "load", "--pg-url", "$(DATABASE_URL)", "--resume", "--batch", "{{ int .Values.upgrade.batch }}", "--out", "{{ $prefix }}-load.json", "--md", "{{ $prefix }}-load.md"]
+          {{- include "tasksense.containerSecurityContext" . | nindent 10 }}
+          env: {{- $env | nindent 12 }}
+          {{- include "tasksense.envFrom" (dict "root" $ "hook" true) | nindent 10 }}
+          resources: {{- toYaml .Values.upgrade.resources | nindent 12 }}
+          volumeMounts: {{- include "tasksense.v1ImportMounts" (dict "root" $ "reports" $reports) | nindent 12 }}
+      containers:
+        - name: reconcile
+          image: {{ include "tasksense.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["tasksense-mongo-import", "reconcile", "--pg-url", "$(DATABASE_URL)", "--out", "{{ $prefix }}-reconcile.json", "--md", "{{ $prefix }}-reconcile.md"]
+          {{- include "tasksense.containerSecurityContext" . | nindent 10 }}
+          env: {{- $env | nindent 12 }}
+          {{- include "tasksense.envFrom" (dict "root" $ "hook" true) | nindent 10 }}
+          resources: {{- toYaml .Values.upgrade.resources | nindent 12 }}
+          volumeMounts: {{- include "tasksense.v1ImportMounts" (dict "root" $ "reports" $reports) | nindent 12 }}
+      volumes:
+        - name: scratch
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- if eq $reports "/backups" }}
+        - name: backups
+          persistentVolumeClaim:
+            claimName: {{ include "tasksense.backupClaimName" . }}
+        {{- else }}
+        - name: reports
+          emptyDir:
+            sizeLimit: 256Mi
+        {{- end }}
+        {{- include "tasksense.certsVolume" (dict "root" $ "hook" true) | nindent 8 }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

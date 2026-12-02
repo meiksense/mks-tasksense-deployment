@@ -1,0 +1,18 @@
+# CI: the in-place upgrade from 1.x — a 1.x values file (its mongodbUri and
+# Mongo pool settings left in it) plus what 2.0 needs: databaseUrl,
+# upgrade.fromV1, 1.x's backups claim for the mongodump, the import.
+appUrl: https://tasksense.corp.internal
+databaseUrl: postgres://tasksense:0123456789abcdef@pg-rw.postgres.svc:5432/tasksense?sslmode=require
+mongodbUri: mongodb://tasksense:0123456789abcdef@mongo-0.mongo:27017/?authSource=admin
+storageSecret: ci-storage-secret-0123456789abcdef0123456789
+firstAdminEmail: admin@corp.internal
+config:
+  mongodbMaxPoolSize: 50
+  rateLimitStore: mongo
+logging:
+  level: log
+backup:
+  enabled: true
+upgrade:
+  fromV1: true
+  mongodbDatabase: tasksense

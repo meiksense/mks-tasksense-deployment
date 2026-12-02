@@ -1,0 +1,464 @@
+# Using your own PostgreSQL
+
+With Docker Compose, TaskSense runs its own PostgreSQL by default. If your
+organisation already operates PostgreSQL — with replicas and failover, its own
+backups and point-in-time recovery, monitoring, disk encryption and DBAs —
+point TaskSense at it instead. With Helm, your own PostgreSQL is the only
+option: the chart bundles none. Applies to **TaskSense 2.0.0** and later.
+
+**You never edit `docker-compose.yml` or the chart templates.** Everything
+below is configuration: `compose/.env`, or Helm values and the Secret. That is
+what keeps upgrades painless.
+
+PostgreSQL is TaskSense's **only** data store. There is no queue, cache or
+search server beside it: background work, live-update fan-out, rate limits and
+sessions all live in it too. There is no fallback either: a process that
+cannot reach the database within `DB_CONNECT_TIMEOUT` at startup exits rather
+than serve an empty workspace that looks like data loss.
+
+Two other databases appear in this repository and are covered at the end:
+**MongoDB**, only as the source of the upgrade from 1.x
+([below](#mongodb--the-1x-import-source)), and **Redis**, whose settings are
+kept from 1.x but not used by 2.0 ([below](#redis)).
+
+---
+
+## What TaskSense needs from the database
+
+| | |
+| --- | --- |
+| Version | **PostgreSQL 17** — the version we build and test against. 16 is not tested. |
+| Extensions | `citext`, `pg_trgm` and `fuzzystrmatch`, all in PostgreSQL's contrib modules. The first migration creates them (`CREATE EXTENSION IF NOT EXISTS`). All three are *trusted* extensions: the database owner may create them without superuser rights, as long as the server has the contrib modules installed. Managed services offer all three. `pg_stat_statements` is recommended for diagnostics, and optional. |
+| One database | Named in `DATABASE_URL` (by convention `tasksense`), UTF-8, owned by TaskSense's account. The migrations create every table, index and trigger in it; nothing else has to be prepared. |
+| One account | Its own login role, the owner of that database. Never a superuser, never shared with another application. |
+| Connections | **Session-mode connections only** — directly, or through PgBouncer in `session` mode. Transaction and statement pooling are **not supported** ([below](#connection-pooling-and-pgbouncer)). About 23 connections per TaskSense process ([the budget](#the-connection-budget)). |
+| Network | TCP from the TaskSense host (or pods) to the server on its port (usually 5432) — or to the address that always leads to the current primary. |
+| Size | [11-SIZING › PostgreSQL](11-SIZING.md#postgresql). |
+
+---
+
+## 1. Create the database and the account
+
+Run as a DBA, in `psql` against the primary:
+
+```sql
+CREATE ROLE tasksense LOGIN;
+\password tasksense
+CREATE DATABASE tasksense OWNER tasksense ENCODING 'UTF8' TEMPLATE template0;
+```
+
+Expected: `CREATE ROLE`, a password prompt twice, `CREATE DATABASE`.
+`\password` keeps the password out of the server log and your shell history.
+
+| Privilege | Why |
+| --- | --- |
+| Owner of the database | The migrations create and change tables, indexes, functions and triggers in its `public` schema. From PostgreSQL 15 the `public` schema belongs to the database owner, so owning the database is enough. |
+| `CREATE EXTENSION` for the three trusted extensions | Comes with owning the database. If your policy forbids even that, create them as a DBA before the first start — below — and the migration finds them there. |
+| `LOGIN`, nothing more | No `SUPERUSER`, `CREATEDB`, `CREATEROLE` or `REPLICATION`. |
+
+Extensions created by a DBA, connected to the new database:
+
+```sql
+\connect tasksense
+CREATE EXTENSION IF NOT EXISTS citext;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;
+```
+
+Expected: `CREATE EXTENSION` three times. `ERROR: extension "citext" is not
+available` means the contrib modules are not installed on the server (the
+`postgresql-contrib` package on most distributions).
+
+Then allow the TaskSense hosts in `pg_hba.conf`, with TLS:
+
+```
+hostssl  tasksense  tasksense  192.0.2.0/24  scram-sha-256     # the TaskSense hosts or pod network
+```
+
+Generate the password, rather than choosing it, and prefer one without URL
+punctuation so you do not have to encode it:
+
+```bash
+openssl rand -hex 24
+```
+
+---
+
+## 2. Write the connection string
+
+TaskSense takes one URL. The database is its path; TLS and everything else
+ride in it as query parameters.
+
+```dotenv
+DATABASE_URL=postgres://tasksense:<pw>@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem
+```
+
+Rules:
+
+- **`sslmode=verify-full`** checks the server certificate against your CA
+  *and* that the host name in the URL is in it. `require` encrypts without
+  checking who answers — a lab setting. `disable` sends passwords and data in
+  clear.
+- **Percent-encode the password** if it contains `/ : @ ? # [ ] %`: `p@ss/w0rd`
+  is written `p%40ss%2Fw0rd`. A hex password needs nothing.
+- **Point it at the primary, and keep pointing at it.** With replicas and
+  failover, use the address that moves with the primary — a virtual IP, a DNS
+  name your failover updates, or the read-write Service of a Kubernetes
+  operator. A list of hosts with `target_session_attrs=read-write`
+  (`postgres://…@pg-1.corp.internal:5432,pg-2.corp.internal:5432/tasksense?target_session_attrs=read-write&…`)
+  also works. TaskSense writes everywhere; a read-only replica alone is not
+  enough.
+- **No `localhost`.** Inside a container, `localhost` is the container itself.
+  A PostgreSQL running directly on the Docker host is reached by the host's
+  own DNS name or address, and must listen on that interface
+  (`listen_addresses`) and allow it in `pg_hba.conf`.
+- **No separate direct URL.** 1.x-style split URLs do not exist in 2.0:
+  migrations, the API and the workers all use `DATABASE_URL`.
+
+TaskSense names its connections (`application_name`), so `pg_stat_activity`
+shows which process holds which.
+
+---
+
+## 3. TLS with your own CA
+
+**Compose.** Put the PEM (root and issuing CAs concatenated) in
+`compose/certs/` — mounted read-only at `/certs` in every container — and name
+it in the URL:
+
+```bash
+cp /etc/pki/ca-trust/source/anchors/corp-ca.pem compose/certs/corp-ca.pem
+```
+
+```dotenv
+DATABASE_URL=postgres://…/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem
+```
+
+The path is the one **inside** the container. The same directory is
+`SSL_CERT_DIR`, so SMTP, OIDC and the rest trust the same bundle
+([17-ENVIRONMENT](17-ENVIRONMENT.md#7-trusting-your-certificate-authority)).
+The file must be readable by UID 1001 or group 0.
+
+**Helm.** Mount the same bundle at `/certs` — `certs.existingConfigMap` (a
+ConfigMap you manage), `certs.existingSecret`, or inline `certs.files`. The URL
+stays the same; the bundle is mounted in the API, the workers, the migration
+Job and the backup Jobs alike.
+[02-INSTALL-KUBERNETES › Private CA](02-INSTALL-KUBERNETES.md#private-ca)
+
+```yaml
+certs:
+  existingConfigMap: tasksense-ca      # kubectl create configmap tasksense-ca --from-file=corp-ca.pem
+```
+
+**Client certificates** (`sslcert=/certs/<client>.crt&sslkey=/certs/<client>.key`
+in the URL) are understood by the driver but are not part of our test matrix.
+The key must be readable by UID 1001 / GID 0 and is a private key — on
+Kubernetes mount it from a Secret, not a ConfigMap.
+
+---
+
+## 4. Point TaskSense at it
+
+**Compose** — in `compose/.env`:
+
+```dotenv
+COMPOSE_PROFILES=jira-sync         # was: bundled-postgres,jira-sync   (keep import-worker / replicas if you use them)
+DATABASE_URL=postgres://tasksense:<pw>@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem
+POSTGRES_PASSWORD=                 # only ever created the bundled container
+```
+
+Both halves, or neither: removing `bundled-postgres` without a URL, or setting
+a URL while `bundled-postgres` is still listed, fails `preflight.sh`.
+
+**Helm** — `DATABASE_URL` goes in the Secret (it carries a password), the pool
+settings in values:
+
+```bash
+kubectl -n tasksense create secret generic tasksense-secrets \
+  --from-literal=DATABASE_URL='postgres://tasksense:<pw>@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem' \
+  --from-literal=STORAGE_SECRET="$(openssl rand -base64 32)"
+```
+
+```yaml
+existingSecret: tasksense-secrets
+config:
+  database:
+    maxConns: 20                   # DB_MAX_CONNS, per pod
+    minConns: 2                    # DB_MIN_CONNS
+    statementTimeout: 30s          # DB_STATEMENT_TIMEOUT
+    connectTimeout: 30s            # DB_CONNECT_TIMEOUT
+```
+
+`databaseUrl` in values works too, for a URL without a secret in it. The
+other Secret keys and values:
+[02-INSTALL-KUBERNETES](02-INSTALL-KUBERNETES.md#step-2--the-secret).
+
+---
+
+## 5. Verify it worked
+
+The point is to prove the application reached **your** server, not a leftover
+bundled one.
+
+```bash
+./scripts/preflight.sh
+```
+
+Expected, among the other checks: the host and port in `DATABASE_URL` answer,
+and the CA file exists.
+
+```bash
+docker compose -f compose/docker-compose.yml up -d
+docker compose -f compose/docker-compose.yml ps -a
+```
+
+Expected: **no** `tasksense-postgres`; `tasksense-migrate` **Exited (0)**;
+`tasksense-app` **healthy**.
+
+```bash
+docker compose -f compose/docker-compose.yml logs migrate | tail -1
+```
+
+Expected: `schema version <n> (dirty=false)`.
+
+On the database, as the DBA:
+
+```sql
+SELECT application_name, client_addr, state
+  FROM pg_stat_activity WHERE usename = 'tasksense';
+```
+
+Expected: the TaskSense processes, from the TaskSense host's address.
+
+```bash
+curl -s http://127.0.0.1:3000/api/v1/health
+```
+
+Expected: HTTP 200, `"database":"up"`. A **503** means the application cannot
+reach it now, or the last migration failed half-way; the log names the
+reason.
+
+On Kubernetes: `kubectl -n tasksense logs job/tasksense-migrate` shows the
+migration against your server.
+
+---
+
+## Connection pooling and PgBouncer
+
+TaskSense needs **session-mode** connections: a client connection keeps the
+same server connection for its whole life. Connect directly, or through
+PgBouncer with `pool_mode = session`. **PgBouncer in `transaction` or
+`statement` mode is not supported in 2.0**, because every process relies on
+its connections being its own:
+
+- each process keeps one `LISTEN` connection for live updates;
+- the scheduler holds a session **advisory lock**, so a periodic job runs once
+  per period across all processes;
+- the pool sets session parameters when it connects — `statement_timeout`,
+  `idle_in_transaction_session_timeout`, `plan_cache_mode`, `timezone` — and
+  caches prepared statements per connection.
+
+What transaction pooling looks like when it slips in anyway: boards stop
+updating live, scheduled jobs run twice or not at all, errors such as
+`prepared statement "stmtcache_…" already exists` or `… does not exist`, and
+long queries that are no longer cut at `DB_STATEMENT_TIMEOUT`.
+
+PgBouncer in session mode saves no server connections — each TaskSense
+connection holds one for as long as it lives. It earns its place only as a
+stable address in front of a failover pair. A minimal configuration:
+
+```ini
+[databases]
+tasksense = host=pg-primary.corp.internal port=5432 dbname=tasksense
+
+[pgbouncer]
+pool_mode = session
+max_client_conn = 300
+default_pool_size = 250                 ; at least the TaskSense budget
+ignore_startup_parameters = statement_timeout, idle_in_transaction_session_timeout, plan_cache_mode
+```
+
+PgBouncer refuses startup parameters it does not track, and TaskSense sends
+those three when it connects. `ignore_startup_parameters` lets the connection
+through but drops them, so set the same values on the role:
+
+```sql
+ALTER ROLE tasksense SET statement_timeout = '30s';                    -- DB_STATEMENT_TIMEOUT
+ALTER ROLE tasksense SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE tasksense SET plan_cache_mode = 'force_custom_plan';
+```
+
+There is no separate direct URL for migrations in 2.0: with session mode they
+run through the same address.
+
+---
+
+## The connection budget
+
+Every TaskSense process opens its own pool: up to `DB_MAX_CONNS` (20), plus up
+to 3 connections of its own — live updates and the scheduler's lock. So:
+
+**connections = processes × (`DB_MAX_CONNS` + 3)**, which must fit under
+PostgreSQL's `max_connections`, after what your DBAs reserve for themselves
+and other applications.
+
+| Topology | Processes | Connections at `DB_MAX_CONNS=20` |
+| --- | --- | --- |
+| Compose default: API (`all`) + sync worker | 2 | 46 |
+| + import worker | 3 | 69 |
+| `replicas` with 3 API containers + sync worker | 4 | 92 |
+| Helm: 5 API pods + sync + automation workers | 7 | 161 |
+| Helm: 20 API pods + sync + automation workers | 22 | 506 — lower `DB_MAX_CONNS` or raise `max_connections` |
+
+Add, while they run: the migration (a couple of connections), a backup
+(`pg_dump`, one), one more API pod during a rolling update, and the import
+during an upgrade from 1.x. The bundled PostgreSQL allows 200
+(`POSTGRES_MAX_CONNECTIONS`).
+
+With many pods, a smaller pool each is usually right: `DB_MAX_CONNS=10` for
+twenty pods still leaves each one ten connections for requests. Whether a pool
+is too small shows in `tasksense_pg_pool_acquires_waited_total` and
+`tasksense_pg_pool_acquire_wait_seconds_total` ([09-MONITORING](09-MONITORING.md)).
+
+---
+
+## Moving from the bundled database to yours
+
+```bash
+./scripts/backup.sh --output /mnt/backup/tasksense      # on the bundled database
+# create the database and account (steps 1–3), then edit compose/.env as in step 4
+./scripts/preflight.sh
+./scripts/restore.sh /mnt/backup/tasksense/tasksense-<timestamp>.tar.gz
+```
+
+`restore.sh` stops the application, restores the dump into the database
+`DATABASE_URL` now points at (`pg_restore` in a throwaway `postgres` tools
+container, with the account from step 1, the password never on a command
+line), restores the files, and starts again — the migration step runs first.
+The old `tasksense-postgres-data` volume is left on disk; remove it
+deliberately once you are satisfied: `docker volume rm tasksense-postgres-data`.
+
+## Switching back to the bundled database
+
+```dotenv
+COMPOSE_PROFILES=bundled-postgres,jira-sync
+DATABASE_URL=
+POSTGRES_PASSWORD=<the password the bundled volume was created with>
+```
+
+Then `docker compose -f compose/docker-compose.yml up -d`. If the old volume
+still exists, the bundled PostgreSQL starts with **that** data, not a copy of
+your external one — restore a backup to bring the data across.
+
+---
+
+## Failover
+
+- Writes need the primary. While a failover runs, requests that need the
+  database fail quickly instead of hanging, and the pool opens new
+  connections to whatever `DATABASE_URL` leads to once it answers again.
+- The liveness probe (`/api/v1/health/live`) never touches the database, so a
+  failover never restarts TaskSense; the readiness probe
+  (`/api/v1/health/ready`) takes it out of rotation until the database is
+  back.
+- Point `DATABASE_URL` at an address that follows the primary (step 2), and
+  keep the pooler, if any, in session mode.
+- `tasksense_postgres_up` and the pool metrics show what the application saw
+  ([09-MONITORING](09-MONITORING.md)).
+
+---
+
+## Things that go wrong
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `database: unreachable after … attempts: … connection refused` / `i/o timeout` | Firewall, DNS, or the server listens on `127.0.0.1` only | `preflight.sh` tests TCP to the host; check `listen_addresses` and the firewall |
+| `no pg_hba.conf entry for host "…", user "tasksense", database "tasksense"` | The server does not admit this client, or not without TLS | A `hostssl` line for the TaskSense hosts (step 1); `sslmode=verify-full` in the URL |
+| `password authentication failed for user "tasksense"` | Wrong password, or unencoded URL characters | Percent-encode the password, or use a hex one |
+| `x509: certificate signed by unknown authority` | Your CA is not trusted | CA bundle in `certs/`, `sslrootcert=/certs/<file>.pem` |
+| `x509: certificate is valid for …, not …` | The URL uses a name or IP that is not in the server certificate | Use a name in the certificate's SAN |
+| `extension "citext" is not available` | Contrib modules not installed on the server | Install them (`postgresql-contrib`) |
+| `permission denied to create extension "…"` | The account may not create extensions | A DBA creates the three (step 1) |
+| `permission denied for schema public` | The account does not own the database | `ALTER DATABASE tasksense OWNER TO tasksense` |
+| `sorry, too many clients already` / `remaining connection slots are reserved` | Over `max_connections` | [The budget](#the-connection-budget): lower `DB_MAX_CONNS` or raise `max_connections` |
+| `unsupported startup parameter: statement_timeout` | PgBouncer in front | `ignore_startup_parameters` and the role settings above |
+| `prepared statement "stmtcache_…" already exists`, live updates stop, jobs run twice | PgBouncer in `transaction` mode | `pool_mode = session` |
+| `GET /api/v1/health` answers 503, `tasksense-migrate version` says `dirty=true` | A migration failed half-way | [10-TROUBLESHOOTING](10-TROUBLESHOOTING.md) |
+| The application log names the wrong host | `bundled-postgres` still in `COMPOSE_PROFILES` | `preflight.sh` flags the conflict |
+
+More in [10-TROUBLESHOOTING](10-TROUBLESHOOTING.md).
+
+---
+
+## What you take on
+
+With your own database, these become your DBAs' responsibility:
+
+- **Backups.** `scripts/backup.sh` still dumps it (with `pg_dump` in a
+  throwaway container, password never on a command line) together with the
+  files and configuration, and `upgrade.sh` still takes one before every
+  upgrade. Your DBAs' own tooling — continuous WAL archiving with base
+  backups — is better for a narrow RPO
+  ([07-BACKUP-DR › Point-in-time recovery](07-BACKUP-DR.md#point-in-time-recovery)).
+  Either way the attachments on the data volume must be backed up too.
+- **Availability.** TaskSense serves nothing while PostgreSQL is unreachable.
+- **Encryption at rest.** Business content is not encrypted by the
+  application ([06-SECURITY](06-SECURITY.md#data-at-rest-and-in-transit)); use
+  encrypted storage under PostgreSQL.
+- **Maintenance.** Autovacuum on (the default), minor updates within 17, and
+  major upgrades only when a TaskSense release says so.
+
+---
+
+## MongoDB — the 1.x import source
+
+TaskSense 2.0 does not use MongoDB. It appears only while you upgrade from
+1.x: the importer, `tasksense-mongo-import`, **reads** the 1.x database once
+(or twice, with a rehearsal) and **never writes to it**
+([08-UPGRADE › The import](08-UPGRADE.md#the-import)).
+
+| 1.x MongoDB | How the import reaches it |
+| --- | --- |
+| Bundled (1.x profile `bundled-mongo`) | Compose: the `v1-mongo` profile starts it again on the same `tasksense-mongo-data` volume, read only for the import, and stops it afterwards. No network, nothing to configure: `MONGO_USER` / `MONGO_PASSWORD` stay from the 1.x `.env`. |
+| Yours | `MONGODB_URI` and `MONGODB_DB` from the 1.x configuration (Compose), or `upgrade.mongodbUri` and `upgrade.mongodbDatabase` (Helm — a 1.x `existingSecret` with `MONGODB_URI` already provides it). TCP from the TaskSense host or pods to every member of the replica set. |
+
+The 1.x application account works. A dedicated account with only `read` on
+the 1.x database is enough for the import and for the `mongodump` the upgrade
+takes:
+
+```javascript
+use admin
+db.createUser({ user: "tasksense-ro", pwd: passwordPrompt(), roles: [ { role: "read", db: "tasksense" } ] })
+```
+
+The URI rules are 1.x's: `authSource`, a percent-encoded password,
+`tls=true&tlsCAFile=/certs/<ca>.pem`, every replica-set member listed.
+
+Keep the 1.x MongoDB, untouched, until you have decided not to go back to 1.x
+— it is the rollback ([08-UPGRADE › Rolling back to 1.x](08-UPGRADE.md#rolling-back-to-1x)).
+Then retire it under your own data-retention policy. On Compose its data is
+the `tasksense-mongo-data` volume; nothing in 2.0 removes it.
+
+---
+
+## Redis
+
+The Redis settings (`bundled-redis`, `redis.*`, `REDIS_*`) are kept exactly as
+in 1.x, but **TaskSense 2.0 does not use Redis** — they are kept for a possible
+later use after load tests. 2.0 only checks that a `REDIS_URL`, if set, is a
+`redis://` or `rediss://` URL. Several API processes never need Redis: live
+updates fan out through PostgreSQL `LISTEN`/`NOTIFY`, rate-limit counters,
+sign-in tickets, lockouts and sessions are PostgreSQL rows, and periodic jobs
+take a PostgreSQL advisory lock ([15-SCALING-AND-HA](15-SCALING-AND-HA.md)).
+
+Coming from a 1.x installation with Redis:
+
+- the settings may stay where they are, or go; nothing in 2.0 connects to
+  Redis, and `/api/v1/health` reports no `redis` field;
+- a `bundled-redis` left in `COMPOSE_PROFILES` still starts its container,
+  which nothing uses — remove the profile to save the memory;
+- your own Redis can be returned to whoever runs it, as far as TaskSense is
+  concerned.
+
+The variables and their 1.x meaning:
+[17-ENVIRONMENT › Redis](17-ENVIRONMENT.md#redis--kept-not-used-by-20).

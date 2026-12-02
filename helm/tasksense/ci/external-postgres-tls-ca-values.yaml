@@ -1,0 +1,23 @@
+# CI: an external PostgreSQL over TLS with a private (internal) CA. The CA is
+# inlined (certs.files) and trusted process-wide (SSL_CERT_DIR=/certs), the URL
+# points sslrootcert at the same /certs path, a larger pool, and the nightly +
+# pre-upgrade dumps (which mount /certs too).
+appUrl: https://tasksense.corp.internal
+databaseUrl: postgres://tasksense:0123456789abcdef@pg.db.corp.internal:5432/tasksense_prod?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem
+storageSecret: ci-storage-secret-0123456789abcdef0123456789
+firstAdminEmail: admin@corp.internal
+certs:
+  files:
+    corp-ca.pem: |
+      -----BEGIN CERTIFICATE-----
+      MIIBCzCBs6ADAgECAgEBMAoGCCqGSM49BAMCMA8xDTALBgNVBAMTBHRlc3QwHhcN
+      -----END CERTIFICATE-----
+  caBundle: corp-ca.pem
+config:
+  database:
+    maxConns: 30
+    minConns: 4
+    statementTimeout: 60s
+backup:
+  enabled: true
+  timeZone: Europe/Berlin

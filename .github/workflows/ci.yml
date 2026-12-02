@@ -1,0 +1,252 @@
+# Runs on every pull request and every push to main.
+#
+# The scripts here are the installation. A typo in them is not a broken build
+# somebody notices at their desk — it is a customer.s engineer, on a host we cannot
+# reach, reading an error we did not intend to write. So the checks are aimed at
+# the failures that actually escaped review rather than at coverage: the ones
+# below both come from bugs found by running this on a customer's distribution
+# after it had passed everything else.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A second push supersedes the first; there is nothing to deploy here.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pinned. The runner's own shellcheck is whatever Ubuntu shipped, and it
+      # disagreed with the version on the machine these were written on: the
+      # first run of this workflow failed on two findings that were clean
+      # locally. A linter that reports different things in different places
+      # cannot be a gate — it is a coin toss that occasionally blocks a merge.
+      - name: install shellcheck 0.11.0
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz" \
+            | tar -xJ --strip-components=1 -C /usr/local/bin shellcheck-v0.11.0/shellcheck
+          shellcheck --version
+
+      - name: shellcheck
+        # -P SCRIPTDIR so `source=../lib.sh` resolves from the script that wrote
+        # it rather than from wherever this happens to be invoked.
+        run: shellcheck -x -P SCRIPTDIR tasksense scripts/*.sh scripts/wizard/*.sh tests/*.sh
+
+      - name: every script is executable
+        # A file that lost its executable bit still passes review and still
+        # reads correctly in the diff. It fails on the customer's first command.
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in tasksense scripts/*.sh scripts/wizard/*.sh tests/*.sh; do
+            case "${f}" in scripts/lib.sh|scripts/ui.sh|scripts/lib-v1.sh|scripts/upgrade-v1.sh) continue ;; esac  # sourced, not run
+            [ -x "${f}" ] || { echo "not executable: ${f}"; missing=1; }
+          done
+          exit "${missing}"
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: compose file — bundled, external PostgreSQL, import worker, replicas, the 1.x import
+        run: ./tests/compose-topologies.sh
+
+      - uses: azure/setup-helm@v4
+      # Every scenario lints and renders as an install AND as an upgrade; the
+      # two security postures are audited on the rendered output; and every
+      # guard — one API process without Redis, at most 20 with it, shared
+      # storage, never half a Redis configuration, and the rest — must still
+      # refuse with its own message: a guard that silently stops firing is
+      # worse than none.
+      - name: chart — scenarios, security posture, refusals
+        run: |
+          set -euo pipefail
+          chart=helm/tasksense
+          for f in "$chart"/ci/*-values.yaml; do
+            echo "::group::$f"
+            helm lint --strict "$chart" -f "$f"
+            helm template tasksense "$chart" -f "$f" >/dev/null
+            helm template tasksense "$chart" -f "$f" --is-upgrade >/dev/null
+            echo "::endgroup::"
+          done
+          base="$chart/ci/default-values.yaml"
+          [ "$(helm template t "$chart" -f "$base" | grep -c 'runAsUser:')" -gt 0 ]
+          [ "$(helm template t "$chart" -f "$base" --api-versions route.openshift.io/v1 | grep -c 'runAsUser:')" -eq 0 ]
+          [ "$(helm template t "$chart" -f "$chart/values-openshift.yaml" -f "$base" | grep -c 'runAsUser:')" -eq 0 ]
+          helm template t "$chart" -f "$chart/ci/full-values.yaml" | grep -A1 'name: AGENT_EXECUTOR' | grep -q '"off"'
+          # 2.0: every process is tasksense-worker; nothing of 1.x's runtime is left.
+          single="$(helm template t "$chart" -f "$base")"
+          grep -q 'args: \["tasksense-worker"\]' <<<"$single"
+          grep -q 'args: \["tasksense-migrate", "up"\]' <<<"$single"
+          grep -q 'DATABASE_URL:' <<<"$single"
+          if grep -qE 'node dist/|/app/api/data|MONGODB_|NODE_OPTIONS|MIGRATE_ON_BOOT|REDIS_' <<<"$single"; then echo "1.x settings in a 2.0 render"; exit 1; fi
+          # Several API pods need no Redis — only ReadWriteMany storage.
+          multi="$(helm template t "$chart" -f "$chart/ci/multi-replica-values.yaml")"
+          grep -q 'replicas: 5' <<<"$multi"
+          grep -q 'command: \["sleep", "10"\]' <<<"$multi"
+          grep -q 'kind: PodDisruptionBudget' <<<"$multi"
+          if grep -q 'REDIS_' <<<"$multi"; then echo "the no-Redis replica scenario renders REDIS_*"; exit 1; fi
+          hpa="$(helm template t "$chart" -f "$chart/ci/autoscaling-sentinel-values.yaml")"
+          grep -q 'kind: HorizontalPodAutoscaler' <<<"$hpa"
+          grep -q 'REDIS_SENTINELS' <<<"$hpa"   # a 1.x Redis block still renders (unused by 2.0)
+          api="$(helm template t "$chart" -f "$chart/ci/autoscaling-sentinel-values.yaml" -s templates/deployment.yaml)"
+          if grep -qE '^  replicas:' <<<"$api"; then echo "the API Deployment under an HPA still sets replicas"; exit 1; fi
+          # Upgrades: RollingUpdate by default wherever a volume both pods can
+          # mount exists; Recreate without persistence; on ReadWriteOnce the API
+          # is kept on the volume's node, beside the workers that mount it.
+          api="$(helm template t "$chart" -f "$base" -s templates/deployment.yaml)"
+          grep -q '^    type: RollingUpdate' <<<"$api"
+          grep -q -- '- automation' <<<"$api"
+          grep -q '^    type: Recreate' <<<"$(helm template t "$chart" -f "$base" --set persistence.enabled=false --set jiraSync.enabled=false -s templates/deployment.yaml)"
+          grep -q '^    type: Recreate' <<<"$(helm template t "$chart" -f "$chart/ci/rolling-rwo-values.yaml" --set strategy.type=Recreate -s templates/deployment.yaml)"
+          rwx="$(helm template t "$chart" -f "$chart/ci/multi-replica-values.yaml" -s templates/deployment.yaml)"
+          if grep -q -- '- automation' <<<"$rwx"; then echo "the API is pinned to one node on ReadWriteMany"; exit 1; fi
+          # The upgrade from 1.x: 1.x's mongodump (-9), the schema (-5), the
+          # import (-4); no 2.0 pre-upgrade dump of a database that is empty.
+          v1="$(helm template t "$chart" -f "$chart/ci/upgrade-from-v1-values.yaml" --is-upgrade)"
+          grep -q 'name: t-tasksense-v1-backup' <<<"$v1"
+          grep -q 'name: t-tasksense-v1-import' <<<"$v1"
+          grep -q '"tasksense-mongo-import", "reconcile"' <<<"$v1"
+          if grep -q 'name: t-tasksense-pre-upgrade-backup' <<<"$v1"; then echo "a pg pre-upgrade dump renders on the upgrade from 1.x"; exit 1; fi
+          if grep -q 'tasksense-v1-' <<<"$single"; then echo "upgrade Jobs render without upgrade.fromV1"; exit 1; fi
+          while IFS='|' read -r expect args; do
+            [ -n "$expect" ] || continue
+            # shellcheck disable=SC2086
+            if out="$(helm template t "$chart" -f "$base" $args 2>&1)"; then echo "did not fail: $args"; exit 1; fi
+            printf '%s' "$out" | grep -q -- "$expect" || { echo "wrong message for $args:"; echo "$out"; exit 1; }
+          done <<'CASES'
+          replicaCount=2 needs persistence.accessMode=ReadWriteMany|--set replicaCount=2
+          autoscaling.enabled=true needs persistence.accessMode=ReadWriteMany|--set autoscaling.enabled=true
+          needs persistence.accessMode=ReadWriteMany|--set worker.enabled=true
+          requires persistence.enabled=true|--set worker.enabled=true --set persistence.enabled=false
+          storageSecret must be at least 32 characters|--set storageSecret=tooshort
+          config.agentExecutor=on is not allowed|--set config.agentExecutor=on
+          extraEnv.AGENT_EXECUTOR cannot be set|--set extraEnv.AGENT_EXECUTOR=on
+          extraEnv.DATABASE_URL cannot be set|--set extraEnv.DATABASE_URL=x
+          mutually exclusive|--set ingress.enabled=true --set route.enabled=true
+          is smaller than config.storageMaxFileMb|--set ingress.enabled=true --set config.storageMaxFileMb=4096
+          metrics.token is required|--set metrics.enabled=true
+          databaseUrl is required|--set databaseUrl=
+          databaseUrl must start with postgres|--set databaseUrl=mongodb://x
+          mongodbUri is a 1.x setting|--set mongodbUri=mongodb://x
+          upgrade.fromV1=true needs the 1.x database|--set upgrade.fromV1=true --set upgrade.backupMongo=false
+          upgrade.backupMongo=true takes 1.x's mongodump|--set upgrade.fromV1=true --set upgrade.mongodbUri=mongodb://m:27017
+          upgrade.mongodbUri must start with mongodb|--set upgrade.fromV1=true --set upgrade.mongodbUri=postgres://x --set upgrade.backupMongo=false
+          no certificate is mounted|--set certs.caBundle=corp-ca.pem
+          leaves too little|--set heapMb=2000
+          these values come from chart 1.0|--set config=null
+          these values come from an earlier chart (no upgrade block)|--set upgrade=null
+          these values come from an earlier chart (no redis block)|--set redis=null
+          replicaCount=3 needs persistence.accessMode=ReadWriteMany (it is ReadWriteOnce)|--set replicaCount=3
+          strategy.type=RollingUpdate cannot run with persistence.accessMode=ReadWriteOncePod|--set strategy.type=RollingUpdate --set persistence.accessMode=ReadWriteOncePod --set jiraSync.enabled=false
+          strategy.type must be empty (auto), Recreate or RollingUpdate|--set strategy.type=Blue
+          replicaCount=21 is above the supported maximum of 20|--set replicaCount=21 --set persistence.accessMode=ReadWriteMany
+          autoscaling.maxReplicas=21 is above the supported maximum of 20|--set autoscaling.enabled=true --set autoscaling.maxReplicas=21 --set persistence.accessMode=ReadWriteMany
+          redis: set exactly one connection|--set redis.url=redis://redis:6379 --set redis.sentinels=redis-0:26379 --set redis.sentinelName=mymaster
+          redis.sentinels needs redis.sentinelName|--set redis.sentinels=redis-0:26379
+          redis.url is a secret|--set existingSecret=corp --set redis.url=redis://redis:6379
+          must be at least preStopSleepSeconds + 20|--set replicaCount=2 --set persistence.accessMode=ReadWriteMany --set terminationGracePeriodSeconds=20
+          jiraSync.enabled=true (the default) cannot run with persistence.accessMode=ReadWriteOncePod|--set persistence.accessMode=ReadWriteOncePod
+          jiraSync.enabled=true (the default) requires persistence.enabled=true|--set persistence.enabled=false
+          automationWorker.enabled=true cannot run with persistence.accessMode=ReadWriteOncePod|--set automationWorker.enabled=true --set jiraSync.enabled=false --set persistence.accessMode=ReadWriteOncePod
+          automationWorker.port must be between 1024 and 65535|--set automationWorker.enabled=true --set automationWorker.port=3000
+          automationWorker.replicas must be at least 1|--set automationWorker.enabled=true --set automationWorker.replicas=0
+          worker.port must be between 1024 and 65535|--set worker.enabled=true --set persistence.accessMode=ReadWriteMany --set worker.port=3000
+          config.database.maxConns must be at least 1|--set config.database.maxConns=0
+          logging.level must be one of|--set logging.level=trace
+          CASES
+          # The automation worker: off renders no Deployment and keeps the rules
+          # inline; on gives every pod AUTOMATION_RUNNER=external.
+          if grep -q 'tasksense-automation' <<<"$single"; then echo "the automation worker renders while off"; exit 1; fi
+          aw="$(helm template t "$chart" -f "$chart/ci/automation-worker-values.yaml")"
+          grep -A1 'name: WORKER_ROLE' <<<"$aw" | grep -q 'automation'
+          [ "$(grep -A1 'name: AUTOMATION_RUNNER' <<<"$aw" | grep -c '"external"')" -ge 3 ]
+          if grep -A1 'name: AUTOMATION_RUNNER' <<<"$aw" | grep -q '"inline"'; then echo "a pod keeps the rules inline while the automation worker is on"; exit 1; fi
+          # Metrics: the API's /api/v1/metrics only (2.0 workers serve none).
+          mon="$(helm template t "$chart" -f "$chart/ci/automation-worker-values.yaml" --set metrics.enabled=true --set metrics.token=ci-metrics-token-0123456789abcdef --set metrics.serviceMonitor.enabled=true -s templates/servicemonitor.yaml)"
+          [ "$(grep -c '^kind: ServiceMonitor' <<<"$mon")" -eq 1 ]
+          for s in scripts/helm-airgap-bundle.sh scripts/helm-airgap-load.sh scripts/wizard/platform-helm.sh; do bash -n "$s"; done
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Each suite is its own step so a red build names the thing that broke,
+      # rather than "tests failed".
+      - name: fresh clone — the first command a customer runs
+        run: ./tests/fresh-clone.sh
+
+      - name: terminal rendering — locales a customer host actually has
+        run: ./tests/terminal.sh
+
+      - name: answers survive a run that stops
+        run: ./tests/draft.sh
+
+      - name: an operator's own PostgreSQL is actually used
+        run: ./tests/external-db.sh
+
+      - name: configuration renderer — .env stays equivalent to .env.example
+        run: ./tests/wizard-render.sh
+
+      # Skips loudly without a registry credential rather than passing quietly.
+      # Add a read-only GHCR token as the GHCR_TOKEN secret to turn it on: it is
+      # the only check that can tell whether the values we ship are ones the
+      # application accepts, because the schema lives in the image.
+      - name: .env.example is a configuration that starts
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -uo pipefail
+          if [ -n "${GHCR_TOKEN:-}" ]; then
+            printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u meiksense --password-stdin
+          fi
+          ./tests/env-example.sh
+
+      - name: lib.sh helpers, and a 1.x configuration refused
+        run: ./tests/lib-helpers.sh
+
+      - name: preflight blocks what it must
+        run: ./tests/preflight-checks.sh
+
+      - name: install, backup, upgrade, rollback, restore (fake docker)
+        run: ./tests/lifecycle.sh
+
+      - name: the upgrade from 1.x — refusals, conversion, 1.x backup, import, rollback (fake docker)
+        run: ./tests/upgrade-v1.sh
+
+      - name: verify-signature, load-images and the air-gap retag rule
+        run: ./tests/release-tools.sh
+
+      - name: the flow, driven through a real pty
+        run: ./tests/wizard-flow.sh
+
+      - name: the menu behaves
+        run: ./tests/menu.sh
+
+      - name: registry sign-in — stored, replaced, declined
+        run: ./tests/registry-login.sh
+
+      - name: reinstalling over an old database volume is explained
+        run: ./tests/stale-volume.sh
+
+      - name: generated passwords survive a PostgreSQL URL
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -uo pipefail
+          if [ -n "${GHCR_TOKEN:-}" ]; then
+            printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u meiksense --password-stdin
+          fi
+          ./tests/database-url.sh

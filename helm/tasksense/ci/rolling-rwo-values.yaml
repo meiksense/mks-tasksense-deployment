@@ -1,0 +1,10 @@
+# CI: an upgrade without an outage on a ReadWriteOnce data volume — one API pod,
+# strategy left at its default, no Redis. The chart picks RollingUpdate
+# (maxSurge 1, maxUnavailable 0) with the preStop drain, and keeps the API on
+# the volume's node beside the sync worker.
+appUrl: https://tasksense.corp.internal
+databaseUrl: postgres://tasksense:0123456789abcdef@pg-0.pg:5432/tasksense?sslmode=require
+storageSecret: ci-storage-secret-0123456789abcdef0123456789
+firstAdminEmail: admin@corp.internal
+persistence:
+  accessMode: ReadWriteOnce

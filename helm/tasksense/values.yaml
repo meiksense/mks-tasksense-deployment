@@ -1,0 +1,748 @@
+# TaskSense 2.0 — Helm values (chart 2.0.0).
+#
+#   helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 2.0.0 \
+#     -n tasksense -f my-values.yaml --wait --timeout 30m
+#
+# OpenShift: put the overlay FIRST so your own file wins over it:
+#     -f values-openshift.yaml -f my-values.yaml
+#
+# Upgrading a 1.x release in place: docs/08-UPGRADE.md — `upgrade.fromV1` below,
+# with 1.x scaled to 0 first. The chart is still called `tasksense`, so every
+# resource keeps its name and the data claim is the same one.
+#
+# Without existingSecret, three values have no default and the chart refuses to
+# render without them: appUrl, databaseUrl, storageSecret. firstAdminEmail is
+# needed on the first install. Everything else has a working default, chosen
+# for production: short sessions, no Swagger UI, no task execution.
+#
+# Every value maps to one environment variable of the application;
+# docs/17-ENVIRONMENT.md describes each one, docs/02-INSTALL-KUBERNETES.md has
+# the reference table.
+#
+# Do not upgrade with --reuse-values from an earlier chart: it drops every
+# default this version adds. Use `-f my-values.yaml` (or
+# --reset-then-reuse-values).
+
+global:
+  # Air-gap / internal mirror. Replaces the registry HOST of every image and
+  # keeps the repository path; Docker Hub official images gain `library/`:
+  #   harbor.corp.internal + ghcr.io/meiksense/mks-tasksense -> harbor.corp.internal/meiksense/mks-tasksense
+  #   harbor.corp.internal + postgres                       -> harbor.corp.internal/library/postgres
+  # scripts/helm-airgap-load.sh pushes the offline bundle with exactly this rule.
+  imageRegistry: ""
+
+image:
+  repository: ghcr.io/meiksense/mks-tasksense
+  # Pin it. Empty means .Chart.AppVersion — a version that exists, never
+  # `latest`.
+  tag: ""
+  # Optional: pin by digest (sha256:…) instead of tag. Wins over `tag`.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# Pull secrets for the private registry. Create it first (docs/13-REGISTRY-ACCESS.md):
+#   kubectl create secret docker-registry ghcr -n tasksense \
+#     --docker-server=ghcr.io --docker-username=meiksense --docker-password=<token>
+# Entries may be names or {name: …}. Set [] for a registry that needs none.
+imagePullSecrets:
+  - name: ghcr
+
+# Evaluation convenience: render a dockerconfigjson pull secret from inline
+# credentials (added to imagePullSecrets automatically). Production installs
+# create the secret themselves and keep the token out of the release.
+imageCredentials:
+  create: false
+  registry: ghcr.io
+  username: meiksense
+  password: ""
+
+# ── Required ─────────────────────────────────────────────────────────────────
+
+# The URL users type (APP_URL; its origin becomes CORS_ALLOWED_ORIGINS). Sign-in
+# redirects are built from it, so changing it later means reconfiguring your
+# identity provider. With ingress.hosts / route.host left empty, its host is
+# also the Ingress / Route host.
+appUrl: ""
+
+# DATABASE_URL — PostgreSQL 17, not bundled (see Chart.yaml). TLS options go in
+# the URL; a private CA goes in certs.* below:
+#   postgres://tasksense:PASS@pg.db.svc:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem
+# Percent-encode / : @ ? # [ ] % in the password; a hex password avoids the
+# question. Directly or through PgBouncer in SESSION mode: every process keeps
+# a LISTEN connection and the scheduler a session advisory lock, so
+# transaction pooling is not supported. docs/16-EXTERNAL-DATABASES.md
+databaseUrl: ""
+
+# STORAGE_SECRET — encrypts stored provider credentials at rest. At least 32
+# characters:  openssl rand -base64 32
+# Not recoverable: back it up with the database, or a restore returns
+# credentials nobody can decrypt. Upgrading from 1.x: 1.x's value, unchanged.
+storageSecret: ""
+
+# FIRST_ADMIN_EMAIL — first install only. Becomes the administrator of the new,
+# empty workspace, with no password: sign in through your identity provider or
+# directory, or register with the same address to set one.
+firstAdminEmail: ""
+
+# LICENSE_KEY — Ed25519-signed, verified offline. Without one, free-tier limits
+# apply. (Secret)
+licenseKey: ""
+
+# A Secret you manage (Vault, sealed-secrets, external-secrets) instead of the
+# chart-rendered one. Inline secret values above and under config.* are then
+# ignored. Keys, by exact name:
+#   DATABASE_URL         required
+#   STORAGE_SECRET       required, >= 32 characters
+#   MONGODB_URI          only with upgrade.fromV1 (the 1.x database to import from;
+#                        a 1.x existingSecret has it already)
+#   METRICS_TOKEN        required when metrics.enabled
+#   LICENSE_KEY          optional
+#   OIDC_CLIENT_SECRET   optional (config.oidc)
+#   SMTP_PASS            optional (config.smtp)
+# APP_URL, CORS_ALLOWED_ORIGINS and FIRST_ADMIN_EMAIL are not secrets: they come
+# from appUrl / firstAdminEmail. (A Secret made for chart 1.0 may still carry
+# them; it is only used for them when appUrl is left empty.)
+existingSecret: ""
+
+# ── The application process (API) ────────────────────────────────────────────
+
+# API pods, 0 to 20. More than one needs no Redis in 2.0 — sessions, sign-in
+# tickets, rate-limit counters, live-update fan-out (LISTEN/NOTIFY) and the
+# background queue are all in PostgreSQL — only the same files on every pod:
+# persistence.accessMode: ReadWriteMany (or an object store in Admin →
+# Storage, and ReadWriteMany anyway for the staged uploads). 0 stops it. With
+# autoscaling.enabled the HPA owns the count and this is ignored.
+# docs/15-SCALING-AND-HA.md
+replicaCount: 1
+
+# How a `helm upgrade` replaces the API pods.
+#   ""             (default) RollingUpdate wherever it can run — the data volume
+#                  is ReadWriteMany or ReadWriteOnce — and Recreate otherwise
+#                  (persistence off, or ReadWriteOncePod). "auto" means the same.
+#   RollingUpdate  no outage: a new pod starts, becomes ready, and only then does
+#                  an old one stop (maxSurge 1, maxUnavailable 0). Two releases
+#                  serve side by side meanwhile, so the release must be
+#                  rolling-safe: migrations backwards compatible, API and the
+#                  previous web build compatible both ways — its notes say so.
+#                  With ReadWriteOnce the new pod is scheduled onto the node
+#                  that holds the volume.
+#   Recreate       the old pods stop before the new ones start: a short outage,
+#                  and never two releases side by side. For an upgrade to a
+#                  release that is not rolling-safe: --set strategy.type=Recreate.
+# docs/08-UPGRADE.md
+strategy:
+  type: ""
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
+
+# A HorizontalPodAutoscaler (autoscaling/v2) for the API. Same requirements as
+# replicaCount > 1 (ReadWriteMany); maxReplicas is at most 20. A target needs the matching
+# resources.requests entry.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: ""    # e.g. 80; empty = CPU only
+
+# A PodDisruptionBudget (policy/v1) for the API: maxUnavailable: 1, so a node
+# drain takes the pods one at a time. Same requirements as replicaCount > 1.
+podDisruptionBudget:
+  enabled: false
+
+# With more than one API pod (or RollingUpdate): seconds a stopping pod keeps
+# serving after it is taken out of the Service, before SIGTERM — the time the
+# ingress needs to stop routing to it, so requests and live-update streams are
+# not cut mid-flight. terminationGracePeriodSeconds must be at least this + 20.
+# 0 turns it off.
+preStopSleepSeconds: 10
+
+# Spread the API pods across nodes / zones. Rendered verbatim; an entry without
+# a labelSelector gets the API pods' own.
+topologySpreadConstraints: []
+#  - maxSkew: 1
+#    topologyKey: kubernetes.io/hostname
+#    whenUnsatisfiable: ScheduleAnyway
+
+# The Go runtime's soft memory limit, rendered as GOMEMLIMIT=<MB>MiB: the
+# garbage collector works harder as the process nears it, rather than the
+# kernel OOM-killing the pod. Keep it at about 80% of resources.limits.memory.
+heapMb: 1536
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    # No CPU limit by default: throttling shows up as latency nobody can
+    # explain. The request reserves the capacity.
+    memory: 2Gi
+
+# SIGTERM → drain. Matches the compose stop_grace_period. Includes the preStop
+# sleep when there is one.
+terminationGracePeriodSeconds: 45
+
+priorityClassName: ""
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+podLabels: {}
+
+# ── Import worker (optional second process) ──────────────────────────────────
+
+worker:
+  # A separate Deployment running `tasksense-worker` with WORKER_ROLE=worker:
+  # imports run there and nothing user-facing, so a large one can never take
+  # the API down with it. When on, the API runs with WORKER_ROLE=api. (The Jira
+  # site-backup import itself follows in a later 2.x release.)
+  #
+  # Needs persistence.accessMode: ReadWriteMany — uploads are staged on the data
+  # volume by the API and imported from the same files by the worker, usually
+  # on another node. The chart refuses the combination otherwise.
+  enabled: false
+  heapMb: 3072
+  # Its /live and /ready port (cluster-internal: probes only).
+  port: 3200
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      # A batch process: throttling it protects the API on the same node.
+      cpu: "2"
+      memory: 4Gi
+  terminationGracePeriodSeconds: 45
+  priorityClassName: ""
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  podLabels: {}
+
+jiraSync:
+  # The Jira sync worker: a separate Deployment running `tasksense-worker`
+  # with WORKER_ROLE=sync, from the same image. Full Jira migrations (projects,
+  # boards, issues with their whole history, comments, worklogs, attachments,
+  # users) and the two-way sync's queue run there, so reading a whole Jira site
+  # never shares a heap with the user-facing API. When on, the API runs with
+  # JIRA_SYNC_RUNNER=external and only takes webhooks and queues work. Exactly
+  # one; queue items are claimed in PostgreSQL and resume after a restart.
+  #
+  # On by default, so an upgrade brings it up with nothing to configure: it
+  # idles until an administrator connects Jira. false keeps the Jira sync in
+  # the API process (JIRA_SYNC_RUNNER=inline), as before this pod existed.
+  #
+  # Storage: the worker writes attachments into the workspace's storage. With
+  # the local storage provider it mounts the API's data claim — with
+  # ReadWriteMany anywhere, with ReadWriteOnce it is scheduled onto the API's
+  # node (a ReadWriteOnce volume may be mounted by several pods of ONE node).
+  # persistence.enabled=false and ReadWriteOncePod cannot share the volume:
+  # set enabled: false there.
+  #
+  # Egress: add the Jira site (and, for Jira Cloud user pictures, the avatar
+  # host) to config.egressAllowlist — the worker is the process that calls them.
+  enabled: true
+  heapMb: 1536
+  # The worker's health port (/live, /ready). Cluster-internal only.
+  port: 3100
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      # A batch process: throttling it protects the API on the same node.
+      cpu: "1"
+      memory: 2Gi
+  terminationGracePeriodSeconds: 45
+  priorityClassName: ""
+  nodeSelector: {}
+  tolerations: []
+  # Merged after the chart's own co-location rule (ReadWriteOnce only).
+  affinity: {}
+  podAnnotations: {}
+  podLabels: {}
+
+automationWorker:
+  # The automation worker: a separate Deployment running `tasksense-worker`
+  # with WORKER_ROLE=automation, from the same image. When on, every other
+  # process runs with AUTOMATION_RUNNER=external: events reach the automation
+  # queue (an outbox table in PostgreSQL), and the worker runs the rules, the
+  # scheduled sweeps and the chains they start, woken at once by
+  # LISTEN/NOTIFY. A burst of rules then never shares the API's database pool.
+  # Manual and incoming-webhook rules still answer inside their request.
+  #
+  # Off by default: false keeps the rules in the API process, as before this pod
+  # existed. Turn it on for a busy installation (many people, many rules).
+  #
+  # Storage: like the sync worker, it mounts the API's data claim (a rule that
+  # clones an issue or attaches a file writes it there) — with ReadWriteMany
+  # anywhere, with ReadWriteOnce on the API's node.
+  enabled: false
+  # Queue items are claimed with FOR UPDATE SKIP LOCKED and the scheduled
+  # pass runs under an advisory lock, so replicas share the work.
+  replicas: 1
+  heapMb: 1536
+  # Health port (/live, /ready). Cluster-internal only.
+  port: 3200
+  resources:
+    requests:
+      cpu: 250m
+      memory: 768Mi
+    limits:
+      memory: 2Gi
+  terminationGracePeriodSeconds: 45
+  priorityClassName: ""
+  nodeSelector: {}
+  tolerations: []
+  # Merged after the chart's own co-location rule (ReadWriteOnce only).
+  affinity: {}
+  podAnnotations: {}
+  podLabels: {}
+
+# ── Redis — OPTIONAL, not used by TaskSense 2.0 ──────────────────────────────
+#
+# Kept exactly as 1.x had it, for a possible later use after load tests. 2.0
+# scales without Redis (PostgreSQL LISTEN/NOTIFY, rate limits in PostgreSQL,
+# advisory locks) and ignores every REDIS_* it is given; nothing here is ever
+# required. A 1.x values file may keep its redis block unchanged.
+#
+# Exactly ONE connection: url (or existingSecret), sentinels, or clusterNodes.
+redis:
+  # REDIS_URL (Secret): redis://[user:password@]host:6379[/db], rediss:// for
+  # TLS. Percent-encode / : @ ? # [ ] % in the password.
+  url: ""
+  # Or a Secret you manage: REDIS_URL from existingSecretKey (empty when the
+  # Secret only holds the password for sentinels / cluster), REDIS_PASSWORD
+  # from existingSecretPasswordKey. It may be the same Secret as
+  # existingSecret above. With existingSecret set, url / password /
+  # sentinelPassword must come from a Secret like this — the chart refuses them
+  # inline.
+  existingSecret: ""
+  existingSecretKey: REDIS_URL
+  existingSecretPasswordKey: ""
+  # REDIS_PASSWORD (Secret) — for sentinels / cluster, or to override the
+  # URL's own.
+  password: ""
+  # REDIS_SENTINELS + REDIS_SENTINEL_NAME (+ REDIS_SENTINEL_PASSWORD, Secret,
+  # when the sentinels have their own). List or comma-separated host:port.
+  sentinels: []
+  sentinelName: ""
+  sentinelPassword: ""
+  # REDIS_CLUSTER_NODES — Redis Cluster seed nodes, host:port.
+  clusterNodes: []
+  # REDIS_USERNAME — ACL user for sentinels / cluster (a URL carries its own).
+  username: ""
+  # REDIS_TLS — TLS to sentinels / cluster nodes (a URL says it with
+  # rediss://).
+  tls: false
+  # REDIS_KEY_PREFIX — prepended to every key and channel; empty = tasksense:.
+  # Give each installation sharing one Redis its own.
+  keyPrefix: ""
+
+# ── Application settings → ConfigMap (non-secret) / Secret (secret) ──────────
+#
+# Rendered explicitly, so `kubectl get configmap <release>-env -o yaml` is an
+# honest record of what is running. Defaults are the application's own unless
+# marked "recommended".
+
+config:
+  # PostgreSQL connection pool, per process (every API pod and every worker
+  # opens its own), plus one LISTEN connection and the scheduler's lock.
+  # Budget: processes x (maxConns + 3) under max_connections. docs/11-SIZING.md
+  database:
+    maxConns: 20                 # DB_MAX_CONNS
+    minConns: 2                  # DB_MIN_CONNS
+    statementTimeout: 30s        # DB_STATEMENT_TIMEOUT — server-side ceiling of one statement
+    connectTimeout: 30s          # DB_CONNECT_TIMEOUT — how long a process waits for the database at boot
+
+  # SESSION_TTL_HOURS — sign-in lifetime; 0 = never expires. App default 720
+  # (30 days). (recommended: 12 — a working day)
+  sessionTtlHours: 12
+  # SWAGGER_ENABLED — the interactive API reference at /api/v1/swagger. App default
+  # on. (recommended: false — integrators can use the OpenAPI file from the release)
+  swaggerEnabled: false
+  # OWNER_EMAILS — addresses always granted the admin role. Keep empty; admins
+  # are managed in the application.
+  ownerEmails: ""
+  # AGENT_DISPATCHER — "on" | "off": the agent scheduler. Off by default on
+  # an on-premise install (the application's own default is on): with no model
+  # provider it has nothing to dispatch, and with one it should be a decision.
+  # Same default as compose/.env.example.
+  agentDispatcher: "off"
+  # AGENT_EXECUTOR is NOT configurable: always rendered "off" (there is no
+  # sandbox runtime; the unsafe-host mode would run agent tools as the API's OS
+  # user). Setting config.agentExecutor to anything else fails the render.
+
+  # EGRESS_ALLOWLIST — extra hosts the server may call (the MinIO / S3 endpoint,
+  # internal GitLab, Jira, an LLM gateway). List or comma-separated string, host
+  # only. Everything else, including private addresses, is refused — an
+  # internal object store must be listed or Admin → Storage will not save it.
+  egressAllowlist: []
+
+  # TRUST_PROXY — reverse-proxy hops in front of the API whose X-Forwarded-For
+  # is believed. Empty = the application's 1: the ingress controller / router.
+  # One more for every load balancer in front of it that appends to the header.
+  trustProxy: ""
+
+  # Upload ceilings. Attachments and archive uploads travel through the upload
+  # ingress rule (ingress.uploadMaxBody), not the 25m default.
+  storageMaxFileMb: 25            # STORAGE_MAX_FILE_MB
+  storageMaxVideoFileMb: 200      # STORAGE_MAX_VIDEO_FILE_MB
+
+  # Ceilings that keep one huge (migrated) workspace from exhausting memory.
+  stateTaskLimit: 5000            # STATE_TASK_LIMIT
+  reportsMaxTasks: 150000         # REPORTS_MAX_TASKS
+  # AUTOMATION_PROCESSING_MINUTES_PER_12H: automation processing minutes per
+  # workspace per 12 hours before every rule waits for the next window. 0 = no
+  # budget (the default on-premise: one installation, one tenant). Set e.g. 60
+  # to cap a runaway rule.
+  automationProcessingMinutesPer12h: 0
+
+  # Extra CORS origins beyond appUrl's own (CORS_ALLOWED_ORIGINS). List or CSV.
+  corsAllowedOrigins: []
+
+  # Enterprise SSO (generic OIDC: Azure AD / Entra ID, ADFS, Keycloak, Okta).
+  # Directory sign-in (LDAP/AD) is configured inside the application, not here.
+  oidc:
+    issuer: ""          # OIDC_ISSUER — discovery from <issuer>/.well-known/openid-configuration
+    clientId: ""        # OIDC_CLIENT_ID
+    clientSecret: ""    # OIDC_CLIENT_SECRET (Secret; with existingSecret put it there)
+    redirectUri: ""     # OIDC_REDIRECT_URI — empty derives <appUrl>/api/v1/auth/oidc/callback
+    label: ""           # OIDC_LABEL — sign-in button text
+
+  # Outbound mail through your relay.
+  smtp:
+    host: ""            # SMTP_HOST — empty = mail is simulated (logged, not sent)
+    port: 587           # SMTP_PORT
+    secure: false       # SMTP_SECURE — true for implicit TLS (465); STARTTLS on 587 needs false
+    # From 1.1.2. A plain relay that offers a broken STARTTLS: true never
+    # upgrades the connection, even when the relay offers it.
+    ignoreTls: false    # SMTP_IGNORE_TLS
+    # From 1.1.2. false accepts a relay certificate no trusted CA signed.
+    # Prefer certs.* with your internal CA, which keeps the check.
+    tlsRejectUnauthorized: true   # SMTP_TLS_REJECT_UNAUTHORIZED
+    user: ""            # SMTP_USER
+    pass: ""            # SMTP_PASS (Secret; with existingSecret put it there)
+  emailFrom: ""         # EMAIL_FROM, e.g. "TaskSense <tasksense@corp.internal>"
+
+logging:
+  format: json     # LOG_FORMAT — json for a SIEM; text is readable but not parseable
+  level: info      # LOG_LEVEL — debug | info | warn | error (1.x's verbose | log | fatal are accepted)
+
+metrics:
+  # METRICS_ENABLED — Prometheus metrics at /api/v1/metrics.
+  enabled: false
+  # METRICS_TOKEN (Secret). Required when enabled — the endpoint 404s without
+  # it; its gauges report seat usage and licence expiry.  openssl rand -hex 32
+  token: ""
+  serviceMonitor:
+    enabled: false          # needs the Prometheus Operator (OpenShift: user-workload monitoring)
+    interval: 30s
+    labels: {}              # e.g. release: kube-prometheus-stack
+
+# Anything the chart does not model, as NAME: value. Rendered into the
+# ConfigMap and wins over config.* for the same name. Not for secrets (use
+# existingSecret or extraEnvFrom), and not for the variables the chart owns
+# (AGENT_EXECUTOR, WORKER_ROLE, MIGRATE_ON_START, TMPDIR, GOMEMLIMIT,
+# SSL_CERT_DIR, DATABASE_URL, STORAGE_SECRET, …) — the render fails and names
+# the value to use instead.
+extraEnv: {}
+#  EXPORT_JSON_MAX_ROWS: "200000"
+
+# Secrets / ConfigMaps loaded wholesale (after the chart's own).
+extraEnvFrom: []
+#  - secretRef:
+#      name: tasksense-llm
+
+# ── Private CA and extra mounts ──────────────────────────────────────────────
+
+certs:
+  # Everything below is mounted read-only at /certs in the API, the workers,
+  # the migration Job and the backup jobs (one projected volume; file names
+  # must be distinct), and every certificate in it is trusted in addition to
+  # the system roots (SSL_CERT_DIR=/certs). Reference a file as /certs/<file> —
+  # e.g. sslrootcert=/certs/corp-ca.pem in databaseUrl.
+  existingConfigMap: ""     # a ConfigMap you manage (CA bundles are public)
+  existingSecret: ""        # a Secret you manage (client certificates / keys)
+  files: {}                 # inline PEMs, rendered into a ConfigMap
+  #  corp-ca.pem: |
+  #    -----BEGIN CERTIFICATE-----
+  #    ...
+  # Kept from 1.x for compatibility: a file name under /certs that must exist
+  # (the chart checks it). 2.0 trusts every certificate under /certs anyway.
+  caBundle: ""
+
+# Extra volumes / mounts for the API, the worker and the migration Job (CSI
+# secret stores, an extra trust store, …).
+extraVolumes: []
+extraVolumeMounts: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  # The application never talks to the Kubernetes API; no token is mounted.
+  automountToken: false
+
+# ── Schema migrations ────────────────────────────────────────────────────────
+
+migrations:
+  # A pre-install / pre-upgrade hook Job runs `tasksense-migrate up` once,
+  # before any new pod starts, and the processes run with
+  # MIGRATE_ON_START=false. A failed migration fails the `helm upgrade`,
+  # visibly (and leaves schema_migrations dirty: docs/10-TROUBLESHOOTING.md).
+  # false = MIGRATE_ON_START=true: every process migrates at boot (the
+  # migrator's own advisory lock keeps it to one at a time).
+  enabled: true
+  # Dump the database to the backups volume before migrating (pre-upgrade only;
+  # needs backup.enabled). Migrations are forward-only: this dump is what a
+  # rollback restores.
+  backupBeforeUpgrade: true
+  backoffLimit: 0                 # a failed migration should stop the upgrade
+  activeDeadlineSeconds: 1800     # keep `helm --timeout` at least this long
+  ttlSecondsAfterFinished: 86400  # the Job (and its log) stays a day
+  heapMb: 512
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 768Mi
+  podAnnotations: {}
+
+# ── Upgrade from 1.x (MongoDB → PostgreSQL) ──────────────────────────────────
+#
+# docs/08-UPGRADE.md. An in-place `helm upgrade` of a 1.x release to this chart
+# is refused unless fromV1 says it is meant. With it, before any 2.0 pod
+# starts (pre-upgrade hooks, in order):
+#
+#   1. a mongodump of the 1.x database onto the backups claim (backupMongo;
+#      needs backup.enabled — the claim — from 1.x),
+#   2. `tasksense-migrate up` on the new PostgreSQL (the migration Job),
+#   3. tasksense-mongo-import preflight, load and reconcile (importData),
+#      reading the 1.x MongoDB and never writing to it.
+#
+# Scale 1.x to 0 first (kubectl scale deploy -l app.kubernetes.io/instance=<release>
+# --replicas=0): the chart refuses while 1.x API pods run, unless allowRunningV1
+# (a rehearsal against a copy). Rollback: `helm rollback <release> <1.x revision>`
+# — 1.x runs again on its untouched MongoDB. After the upgrade, set
+# fromV1: false; the chart refuses a second import into a running 2.x.
+#
+# The same values on `helm install` (side by side, docs/08-UPGRADE.md path B)
+# import into a fresh 2.0 from a 1.x MongoDB elsewhere.
+upgrade:
+  fromV1: false
+  # MONGODB_URI of the 1.x installation (Secret). With existingSecret, the key
+  # MONGODB_URI there instead (a 1.x existingSecret has it).
+  mongodbUri: ""
+  # MONGODB_DB of the 1.x installation (1.x's config.mongodbDatabase).
+  mongodbDatabase: tasksense
+  # mongodump of the 1.x database to the backups claim before anything else.
+  # Needs the claim (backup.enabled in 1.x). Without it, take your own
+  # backup of MongoDB and set this false.
+  backupMongo: true
+  # The import. false: 2.0 starts empty (then connect Jira again — path C).
+  importData: true
+  # Import past the preflight's blocking findings: the rows it names are
+  # recorded as rejects (table mongo_import_rejects), not loaded.
+  acceptFindings: false
+  # Run the import while 1.x API pods are up (a rehearsal on a copy). Off: the
+  # chart refuses, because 1.x would keep writing to what is being copied.
+  allowRunningV1: false
+  # The image the mongodump runs from (1.x's backup image). Goes through
+  # global.imageRegistry.
+  mongoImage:
+    repository: mongo
+    tag: "7"
+    digest: ""
+  # The import Job: hours for a large installation (rough guide: about an
+  # hour per million tasks with their history). Keep `helm --timeout` above it.
+  activeDeadlineSeconds: 21600
+  batch: 2000
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+
+# ── Storage ──────────────────────────────────────────────────────────────────
+
+persistence:
+  # /app/data (1.x mounted the same claim at /app/api/data): uploaded files,
+  # the nightly in-application archives and the upload staging area
+  # (TMPDIR=/app/data/tmp). Size it for your attachments plus the largest
+  # upload you accept.
+  #
+  # ReadWriteOnce is right for one API pod alone. worker.enabled, more than one
+  # API pod and autoscaling need ReadWriteMany: attachments, BACKUP_DIR and the
+  # staged uploads must be the same files on every pod. Disabled = an
+  # emptyDir: files vanish with the pod (trials only).
+  enabled: true
+  accessMode: ReadWriteOnce
+  size: 50Gi
+  storageClass: ""          # "" uses the cluster default
+  existingClaim: ""
+  annotations: {}
+
+# ── Networking ───────────────────────────────────────────────────────────────
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: nginx
+  # Hosts. Strings, or {host, paths} (the chart 1.0 form). Empty = appUrl's host.
+  hosts: []
+  tls: []
+  #  - secretName: tasksense-tls
+  #    hosts: [tasksense.corp.internal]
+  #
+  # The chart renders up to three Ingress objects for the same host(s), because
+  # three kinds of traffic need different proxy settings:
+  #   <release>         /                       body maxBody, timeouts timeoutSeconds
+  #   <release>-stream  the two SSE streams     buffering off, timeouts streamTimeoutSeconds (24h)
+  #   <release>-upload  uploadPaths             body uploadMaxBody, request buffering off,
+  #                                             timeouts uploadTimeoutSeconds
+  # Annotations for ingress-nginx and F5 NGINX (nginx.org/*) are set for you;
+  # other controllers ignore them — add theirs below.
+  maxBody: 25m
+  timeoutSeconds: 3600
+  streamTimeoutSeconds: 86400
+  # At least config.storageMaxFileMb (plus multipart overhead).
+  uploadMaxBody: 2g
+  # Long enough for the largest upload on a slow office uplink.
+  uploadTimeoutSeconds: 14400
+  # The large-body routes. Regular expressions (ImplementationSpecific): the
+  # attachment routes carry ids. On a controller without regex paths, replace
+  # them with Prefix paths it understands.
+  uploadPaths:
+    - /api/v1/integrations/jira/backup          # Jira site backup (when a 2.x release brings it)
+    - /api/v1/import                            # workspace archive / JSON restore
+    - /api/v1/tasks/[^/]+/attachments           # task attachments (video up to storageMaxVideoFileMb)
+    - /api/v1/docs/[^/]+/attachments            # doc attachments
+    - /rest/api/[23]/issue/[^/]+/attachments    # Jira-compatible REST attachments
+  uploadPathType: ImplementationSpecific
+  # On every chart Ingress (cert-manager.io/* keys only on the main one, so a
+  # single Certificate owns the TLS secret).
+  annotations: {}
+  # Win over the chart's own per-object annotations.
+  streamAnnotations: {}
+  uploadAnnotations: {}
+
+# OpenShift Route (values-openshift.yaml turns it on). One Route carries all
+# traffic: the HAProxy router has no request-body limit, and its timeout is set
+# to 24h for the event streams, which also covers the long uploads.
+route:
+  enabled: false
+  host: ""            # empty = appUrl's host (APP_URL and the Route must agree)
+  annotations: {}     # wins over haproxy.router.openshift.io/timeout: 24h
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+    # certificate / key / caCertificate for your own certificate; reencrypt
+    # needs destinationCACertificate.
+
+networkPolicy:
+  # Default-deny for the release's pods (API, worker, jobs), then allow only
+  # what the application needs. Worth turning on: the product makes outbound
+  # requests to URLs an administrator configures, and this is the layer that
+  # bounds them.
+  enabled: false
+  # CIDRs the pods may reach — PostgreSQL, the directory, the mail relay, the
+  # IdP, a model endpoint (and the 1.x MongoDB during an upgrade from 1.x). DNS
+  # to the cluster resolver is allowed automatically.
+  egressCIDRs: []
+  #  - 10.20.0.0/16
+  # More egress rules, verbatim (e.g. an in-cluster PostgreSQL namespace).
+  extraEgress: []
+  #  - to:
+  #      - namespaceSelector:
+  #          matchLabels:
+  #            kubernetes.io/metadata.name: postgres
+  #    ports:
+  #      - port: 5432
+  # Redis (only when redis.* is configured; unused by 2.0): egress on these
+  # ports — 6379 for the data nodes, 26379 for sentinels. Empty cidrs and
+  # namespaceSelector = these ports to any address; set one to narrow it.
+  redis:
+    ports: [6379, 26379]
+    cidrs: []
+    namespaceSelector: {}
+    #  kubernetes.io/metadata.name: redis
+  # Namespaces (label selectors) allowed to reach the API beyond the ingress
+  # controller.
+  ingressNamespaceSelectors: []
+  # Empty = detected: ingress-nginx / monitoring / kube-system on Kubernetes;
+  # the router, user-workload monitoring and openshift-dns on OpenShift.
+  ingressControllerNamespace: ""
+  monitoringNamespace: ""
+  dns:
+    namespace: ""
+    port: ""            # empty = 53 (and 5353 on OpenShift)
+
+# ── Security posture ─────────────────────────────────────────────────────────
+
+# "" = detect (the route.openshift.io API on the target cluster). OpenShift:
+# no uid/gid is pinned — the restricted-v2 SCC assigns them. Kubernetes:
+# runAsUser 1001 / fsGroup 1001 (the image's uid; files are group 0 and
+# group-writable). Force true/false when rendering offline (helm template).
+openshift:
+  enabled: ""
+
+# Kubernetes-only overrides for the app pods (runAsUser, runAsGroup, fsGroup).
+# Ignored on OpenShift except fsGroup, which must then be inside the
+# namespace's range.
+podSecurityContext: {}
+
+commonLabels: {}
+nameOverride: ""
+fullnameOverride: ""
+
+# ── Backup ───────────────────────────────────────────────────────────────────
+
+backup:
+  # A nightly pg_dump (custom format: compressed, restorable with pg_restore)
+  # of the database onto its own volume, and the pre-upgrade dump
+  # (migrations.backupBeforeUpgrade). A convenience, not a DR plan: the data
+  # volume (attachments) is not in it — snapshot that PVC with your CSI /
+  # backup tooling — and your PostgreSQL's own backups (WAL archiving, PITR)
+  # are the better primary. A cluster with a backup operator can leave this
+  # off. docs/07-BACKUP-DR.md
+  enabled: false
+  schedule: "0 2 * * *"
+  timeZone: ""              # e.g. Europe/Berlin; empty = the controller's (UTC)
+  suspend: false            # keep the volume and pre-upgrade dumps, skip the nightly run
+  retentionDays: 30         # nightly and pre-upgrade dumps older than this are deleted
+  activeDeadlineSeconds: 7200
+  # Any image with pg_dump 17 and a POSIX shell. Goes through global.imageRegistry.
+  image:
+    repository: postgres
+    tag: "17-alpine"
+    digest: ""
+    pullPolicy: IfNotPresent
+  persistence:
+    # Kept on `helm uninstall` (resource-policy: keep). A 1.x release's backups
+    # claim is reused as it is: its mongodumps stay beside the new dumps.
+    size: 50Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    existingClaim: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  # Kubernetes-only uid overrides for the backup pods (default 70, the
+  # postgres image's alpine user). Ignored on OpenShift except fsGroup.
+  podSecurityContext: {}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

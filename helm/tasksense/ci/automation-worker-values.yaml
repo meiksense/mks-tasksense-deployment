@@ -1,0 +1,12 @@
+# CI: the automation worker in its own pod (AUTOMATION_RUNNER=external everywhere),
+# two replicas, beside the sync worker, on a ReadWriteOnce data volume — both
+# workers are scheduled onto the API's node. A 1.x redis.url is kept (unused).
+appUrl: https://tasksense.corp.internal
+databaseUrl: postgres://tasksense:0123456789abcdef@pg-0.pg:5432/tasksense?sslmode=require
+storageSecret: ci-storage-secret-0123456789abcdef0123456789
+firstAdminEmail: admin@corp.internal
+redis:
+  url: redis://:ci-redis-password@redis-0.redis:6379
+automationWorker:
+  enabled: true
+  replicas: 2
