@@ -602,6 +602,16 @@ migrations did not run, or a migration failed.
 see [the dirty migration](#the-migration-failed-half-way-dirty). For a
 side-by-side import, `./scripts/import-v1.sh` runs them too.
 
+**Cause:** "the target holds the first-admin seed" or "the target already holds
+data no import wrote" — 2.0 started on the database before its first import.
+The order is migrate → import → start.
+
+**Fix:** if 2.0 holds only the administrator its first start wrote, run
+`./scripts/import-v1.sh --drop-first-admin-seed`: it removes exactly that
+administrator, its workspace and membership in one transaction, then loads. If
+anyone signed in or changed something, import into an empty database instead:
+the flag never removes more.
+
 ### After the upgrade, directory sign-in, mail or attachments in object storage stop working
 
 **Cause:** `STORAGE_SECRET` is not the value 1.x ran with. The credentials 1.x

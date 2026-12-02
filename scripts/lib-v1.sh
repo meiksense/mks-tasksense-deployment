@@ -148,10 +148,13 @@ v1_import_run() {
 }
 
 # preflight → load → reconcile, stopping at a blocking finding (unless
-# accepted) and at a reconcile mismatch. Sets REPORTS.
-#   v1_import <accept-findings 0|1>
+# accepted) and at a reconcile mismatch. Sets REPORTS. drop-first-admin-seed 1
+# lets the load remove the administrator a 2.0 started before the import wrote.
+#   v1_import <accept-findings 0|1> [drop-first-admin-seed 0|1]
 v1_import() {
-  local accept="$1" rc
+  local accept="$1" drop_seed="${2:-0}" rc
+  local seed_flag=()
+  if [ "${drop_seed}" = "1" ]; then seed_flag=(--drop-first-admin-seed); fi
   REPORTS="${BACKUPS_DIR}/v1-import-$(date -u +%Y%m%d-%H%M%SZ)"
   ( umask 077; mkdir -p "${REPORTS}" )
   note "reports: ${REPORTS}"
@@ -174,7 +177,7 @@ v1_import() {
 
   step "Import: load into PostgreSQL"
   v1_target_url
-  v1_import_run load --pg-url "${PG_IMPORT_URL}" --out /reports/load.json --md /reports/load.md \
+  v1_import_run load --pg-url "${PG_IMPORT_URL}" ${seed_flag[@]+"${seed_flag[@]}"} --out /reports/load.json --md /reports/load.md \
     || die "the import load failed — the output above names the cause" \
            "It is resumable: run the upgrade (or ./scripts/import-v1.sh) again; finished collections are skipped with --resume."
   ok "loaded"

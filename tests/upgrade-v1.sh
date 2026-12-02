@@ -250,5 +250,12 @@ before "the schema is brought to this version first" "run --rm -T migrate$" "mon
 before "and 2.0 starts again afterwards" "mongo-import reconcile" " up -d$"
 lacks "the source's password is in no command line" "${MONGO_PW}" "$(docker_calls)"
 contains "it names the source, without its password" "mongodb://***@mongo-0.acme.invalid:27017" "${out}"
+lacks "the first-admin seed is kept unless asked" "--drop-first-admin-seed" "$(docker_calls)"
+
+: > "${FAKE_LOG}"
+out="$("${SANDBOX}/scripts/import-v1.sh" --drop-first-admin-seed --yes 2>&1)"; rc=$?
+check "--drop-first-admin-seed imports" "0" "${rc}"
+check "and hands the flag to the load only" "1" "$(grep -c -- '--drop-first-admin-seed' "${FAKE_LOG}" || true)"
+contains "on its command line" "mongo-import load --pg-url" "$(grep -- '--drop-first-admin-seed' "${FAKE_LOG}" || true)"
 
 finish

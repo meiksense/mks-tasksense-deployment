@@ -7,11 +7,15 @@
 #   ./scripts/import-v1.sh --mongo-uri 'mongodb://…' a 1.x MongoDB elsewhere (or MONGODB_URI in .env)
 #   ./scripts/import-v1.sh --db tasksense           the 1.x database name (default MONGODB_DB, else tasksense)
 #   ./scripts/import-v1.sh --accept-findings        import past the preflight's blocking findings
+#   ./scripts/import-v1.sh --drop-first-admin-seed  first remove the administrator 2.0's first start wrote (only that)
 #   ./scripts/import-v1.sh --yes                    no questions
 #
 # For the side-by-side path (docs/08-UPGRADE.md, path B): a rehearsal into a
 # fresh 2.0, then the final run once 1.x is frozen — a re-run copies only what
 # changed. And to finish an in-place upgrade that stopped during its import.
+# A fresh 2.0 already holds the administrator its first start wrote
+# (FIRST_ADMIN_EMAIL): the first import into it needs --drop-first-admin-seed,
+# which removes exactly that. A 2.0 that holds anything more is refused.
 #
 # In order: the 2.0 app tier is stopped (nothing writes while rows land), the
 # schema is brought to this version (`tasksense-migrate up`), then
@@ -29,6 +33,7 @@
 . "${SCRIPT_DIR}/lib-v1.sh"
 
 ACCEPT=0
+DROP_SEED=0
 MONGO_URI_ARG=""
 MONGO_DB_ARG=""
 while [ $# -gt 0 ]; do
@@ -36,8 +41,9 @@ while [ $# -gt 0 ]; do
     --mongo-uri)       MONGO_URI_ARG="${2:?--mongo-uri needs a URI}"; shift 2 ;;
     --db)              MONGO_DB_ARG="${2:?--db needs a name}"; shift 2 ;;
     --accept-findings) ACCEPT=1; shift ;;
+    --drop-first-admin-seed) DROP_SEED=1; shift ;;
     --yes|-y)          ASSUME_YES=1; shift ;;
-    -h|--help)         sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)         sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                 die "unknown option: $1" "Run with --help." ;;
   esac
 done
@@ -81,6 +87,6 @@ step "Schema"
 run_migrations || die "tasksense-migrate up failed — the output above names the cause"
 ok "schema $(schema_version)"
 
-v1_import "${ACCEPT}"
+v1_import "${ACCEPT}" "${DROP_SEED}"
 step "Imported"
 note "reports: ${REPORTS}"

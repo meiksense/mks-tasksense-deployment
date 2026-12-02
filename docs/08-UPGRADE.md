@@ -551,10 +551,11 @@ look at it, then move the users.
    `upgrade.allowRunningV1=true`). On Compose, **another host** — the 2.0
    containers and volumes have the 1.x names, so the two stacks cannot share
    one Docker host. Install it as in [01-INSTALL-COMPOSE](01-INSTALL-COMPOSE.md),
-   with the 1.x `STORAGE_SECRET`, then:
+   with the 1.x `STORAGE_SECRET`, up to the first sign-in — do not sign in or
+   change anything yet: the import brings 1.x's accounts and settings. Then:
 
    ```bash
-   ./scripts/import-v1.sh --mongo-uri 'mongodb://tasksense-ro:<pw>@mongo-1.corp.internal:27017,…/?replicaSet=rs0&authSource=admin&tls=true&tlsCAFile=/certs/corp-ca.pem'
+   ./scripts/import-v1.sh --drop-first-admin-seed --mongo-uri 'mongodb://tasksense-ro:<pw>@mongo-1.corp.internal:27017,…/?replicaSet=rs0&authSource=admin&tls=true&tlsCAFile=/certs/corp-ca.pem'
    ```
 
    It runs `preflight`, `load` and `reconcile` against this host's 2.0
@@ -562,6 +563,12 @@ look at it, then move the users.
    `--accept-findings` as above. Without `--mongo-uri` it reads the `v1-mongo`
    volume on this host — the way to rehearse on a clone of a 1.x VM whose
    MongoDB is the bundled one, which publishes no port.
+   `--drop-first-admin-seed`: 2.0's first start wrote its administrator
+   (`FIRST_ADMIN_EMAIL`, its workspace and membership), and the load will not
+   merge 1.x into those rows. The flag removes exactly them, in one
+   transaction, before loading. A 2.0 that holds anything more — a sign-in, a
+   changed setting, a space — is refused with or without it: import into an
+   empty database instead. The later runs of step 4 do not need it.
 2. **Rehearse.** Read the reports, sign in, compare a few boards with 1.x.
    Treat the 2.0 side as read-only meanwhile.
 3. **Freeze 1.x** — `docker compose … stop` in its directory, or scale it to 0.
