@@ -294,11 +294,11 @@ kubectl -n tasksense rollout status deploy/tasksense-sync    # the sync worker, 
 helm test tasksense -n tasksense --logs
 ```
 
-`migrations.activeDeadlineSeconds` (default 1800) covers the pre-build and
-the migration together. When the release notes announce a long pre-build,
-raise it, and `helm --timeout` with it, past their estimate — the example in
+`migrations.activeDeadlineSeconds` (default 7200, two hours) covers the pre-build
+and the migration together, and `helm --timeout 2h` matches it. The example in
 [Large indexes](#large-indexes-built-before-the-outage) needs about an hour,
-twice the default. If the deadline
+within the default; when the release notes announce a longer pre-build, raise
+both past their estimate. If the deadline
 stops the Job, the upgrade fails with the previous release still serving, and
 the next `helm upgrade` carries on with the indexes not built yet.
 `migrations.prebuild.enabled: false` leaves them to the migration, which then

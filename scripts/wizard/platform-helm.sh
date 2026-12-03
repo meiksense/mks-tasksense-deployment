@@ -363,7 +363,7 @@ HELM_CMD=(helm install tasksense "${CHART_REF}")
 [ "${CHART_REF}" = "${OCI_CHART}" ] && HELM_CMD+=(--version "${CHART_VERSION}")
 HELM_CMD+=(-n "${NAMESPACE}")
 [ "${OPENSHIFT}" = "1" ] && HELM_CMD+=(-f "${CHART_DIR}/values-openshift.yaml")
-HELM_CMD+=(-f "${OUT}" --wait --timeout 30m)
+HELM_CMD+=(-f "${OUT}" --wait --timeout 2h)
 HELM_TEXT="${HELM_CMD[*]}"
 
 KUBECTL="kubectl"

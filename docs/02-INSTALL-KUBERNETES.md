@@ -259,13 +259,13 @@ something broken, and names the value to change. Among them:
 
 ```bash
 helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 2.0.0 \
-  -n tasksense -f my-values.yaml --wait --timeout 30m
+  -n tasksense -f my-values.yaml --wait --timeout 2h
 ```
 
 From a checkout of this repository (or the offline bundle) use the chart
-directory instead: `helm install tasksense ./helm/tasksense -n tasksense -f my-values.yaml --wait --timeout 30m`.
+directory instead: `helm install tasksense ./helm/tasksense -n tasksense -f my-values.yaml --wait --timeout 2h`.
 
-`--timeout 30m`, not the default 5: the migration Job is a hook and Helm waits
+`--timeout 2h`, not the default 5: the migration Job is a hook and Helm waits
 for it; on an existing database a migration can take minutes.
 
 Expected (abridged):
@@ -612,7 +612,7 @@ MongoDB to PostgreSQL: [08-UPGRADE › In place on Kubernetes and OpenShift](08-
 
    ```bash
    helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense --version 2.0.1 \
-     -n tasksense -f my-values.yaml --wait --timeout 30m
+     -n tasksense -f my-values.yaml --wait --timeout 2h
    ```
 
    (Helm 3.14+: `--reset-then-reuse-values` is the safe form of reuse.)
@@ -653,7 +653,7 @@ restore:
 
    ```bash
    helm history tasksense -n tasksense
-   helm rollback tasksense <previous revision> -n tasksense --wait --timeout 30m
+   helm rollback tasksense <previous revision> -n tasksense --wait --timeout 2h
    ```
 
 Expected: `Rollback was a success! Happy Helming!`; `/api/v1/version` reports
@@ -709,7 +709,7 @@ kubectl create secret docker-registry tasksense-pull -n tasksense \
 helm install tasksense ./tasksense-2.0.0.tgz -n tasksense \
   --set global.imageRegistry=harbor.corp.internal \
   --set 'imagePullSecrets[0].name=tasksense-pull' \
-  -f my-values.yaml --wait --timeout 30m
+  -f my-values.yaml --wait --timeout 2h
 ```
 
 If your mirror already follows the Compose layout (`load-images.sh --registry
@@ -725,7 +725,7 @@ printed.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `helm install` fails with `… is not supported` / `… is required` | A render guard | The message names the value — Step 4 table |
-| `timed out waiting for the condition` on install/upgrade | `--timeout` shorter than the migration | Re-run with `--timeout 30m`; read `kubectl logs job/tasksense-migrate` |
+| `timed out waiting for the condition` on install/upgrade | `--timeout` shorter than the migration | Re-run with `--timeout 2h`; read `kubectl logs job/tasksense-migrate` |
 | Migration Job `Error`, release `failed` | A migration failed | `kubectl logs job/tasksense-migrate`; fix the cause (often reachability, credentials, or the right to create an extension), upgrade again |
 | `database: unreachable after … attempts` in a log | Address, DNS, firewall, PostgreSQL's `pg_hba.conf` | Check `DATABASE_URL`; with NetworkPolicy, 5432 in `egressCIDRs` or `extraEgress` |
 | `password authentication failed for user …` | Wrong password, or an unencoded character in the URL | Percent-encode the password, or use a hex one |
@@ -823,7 +823,7 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | `migrations.enabled` | `true` | Hook Job running `tasksense-migrate up`; `false` → the processes migrate at start (`MIGRATE_ON_START=true`) |
 | `migrations.backupBeforeUpgrade` | `true` | Pre-upgrade dump (needs `backup.enabled`) |
 | `migrations.prebuild.enabled` | `true` | The migration Job's init container `tasksense-migrate prebuild`; `false` → the migrations build their large indexes in their transactions (also for an image older than the command) |
-| `migrations.activeDeadlineSeconds` / `ttlSecondsAfterFinished` / `backoffLimit` | `1800` / `86400` / `0` | The deadline covers the pre-build and the migration together |
+| `migrations.activeDeadlineSeconds` / `ttlSecondsAfterFinished` / `backoffLimit` | `7200` / `86400` / `0` | The deadline covers the pre-build and the migration together |
 | `persistence.enabled` / `accessMode` / `size` / `storageClass` / `existingClaim` | `true` / `ReadWriteOnce` / `50Gi` / `""` / `""` | Data volume, mounted at `/app/data` (1.x: `/app/api/data` — the same claim, the same files) |
 | `backup.enabled` / `schedule` / `timeZone` / `retentionDays` / `suspend` | `false` / `0 2 * * *` / `""` / `30` / `false` | |
 | `backup.image.repository` / `tag` | `postgres` / `17` | `pg_dump`; through `global.imageRegistry` |

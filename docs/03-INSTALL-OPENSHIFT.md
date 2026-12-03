@@ -99,7 +99,7 @@ helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 2.0.0 
   -n tasksense \
   -f helm/tasksense/values-openshift.yaml \
   -f my-values.yaml \
-  --wait --timeout 30m
+  --wait --timeout 2h
 ```
 
 `helm/tasksense/values-openshift.yaml` comes from this repository at the same

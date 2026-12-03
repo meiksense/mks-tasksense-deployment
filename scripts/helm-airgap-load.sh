@@ -141,7 +141,7 @@ cat <<EOF
   helm install tasksense ${CHART_REF} -n tasksense \\
     --set global.imageRegistry=${REGISTRY} \\
     --set 'imagePullSecrets[0].name=tasksense-pull' \\
-    -f my-values.yaml --wait --timeout 30m
+    -f my-values.yaml --wait --timeout 2h
 
   OpenShift: add  -f values-openshift.yaml  BEFORE  -f my-values.yaml.
   Values, secrets and verification: docs/02-INSTALL-KUBERNETES.md (docs/03 for OpenShift).

@@ -1,7 +1,7 @@
 # TaskSense 2.0 — Helm values (chart 2.0.0).
 #
 #   helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 2.0.0 \
-#     -n tasksense -f my-values.yaml --wait --timeout 30m
+#     -n tasksense -f my-values.yaml --wait --timeout 2h
 #
 # OpenShift: put the overlay FIRST so your own file wins over it:
 #     -f values-openshift.yaml -f my-values.yaml
@@ -512,7 +512,7 @@ migrations:
   prebuild:
     enabled: true
   backoffLimit: 0                 # a failed migration should stop the upgrade
-  activeDeadlineSeconds: 1800     # prebuild + up; keep `helm --timeout` at least this long
+  activeDeadlineSeconds: 7200     # prebuild + up (2 h); keep `helm --timeout` at least this long
   ttlSecondsAfterFinished: 86400  # the Job (and its log) stays a day
   heapMb: 512
   resources:
