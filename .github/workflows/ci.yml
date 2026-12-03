@@ -89,6 +89,12 @@ jobs:
           single="$(helm template t "$chart" -f "$base")"
           grep -q 'args: \["tasksense-worker"\]' <<<"$single"
           grep -q 'args: \["tasksense-migrate", "up"\]' <<<"$single"
+          # The new release's large indexes are built CONCURRENTLY before `up`, in
+          # an init container of the migration Job; off on request, and on for
+          # values written for an earlier chart (no prebuild block).
+          grep -q 'args: \["tasksense-migrate", "prebuild"\]' <<<"$single"
+          if helm template t "$chart" -f "$base" --set migrations.prebuild.enabled=false | grep -q '"tasksense-migrate", "prebuild"'; then echo "the pre-build renders while off"; exit 1; fi
+          grep -q '"tasksense-migrate", "prebuild"' <<<"$(helm template t "$chart" -f "$base" --set migrations.prebuild=null)"
           grep -q 'DATABASE_URL:' <<<"$single"
           if grep -qE 'node dist/|/app/api/data|MONGODB_|NODE_OPTIONS|MIGRATE_ON_BOOT|REDIS_' <<<"$single"; then echo "1.x settings in a 2.0 render"; exit 1; fi
           # Several API pods need no Redis — only ReadWriteMany storage.

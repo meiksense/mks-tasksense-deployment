@@ -500,8 +500,19 @@ migrations:
   # needs backup.enabled). Migrations are forward-only: this dump is what a
   # rollback restores.
   backupBeforeUpgrade: true
+  # Build the new release's large indexes before migrating, with no write
+  # waiting on them: an init container of the migration Job runs
+  # `tasksense-migrate prebuild` (CREATE INDEX CONCURRENTLY, the migrations'
+  # own definitions) while the previous release still serves; `up` then skips
+  # them. Nothing to do on a fresh database. On a large database it is most of
+  # the Job's time — size activeDeadlineSeconds for it (docs/08-UPGRADE.md,
+  # "Large indexes"). false: the migrations build them in their transactions,
+  # holding writes to those tables until they commit; also for an image older
+  # than the command.
+  prebuild:
+    enabled: true
   backoffLimit: 0                 # a failed migration should stop the upgrade
-  activeDeadlineSeconds: 1800     # keep `helm --timeout` at least this long
+  activeDeadlineSeconds: 1800     # prebuild + up; keep `helm --timeout` at least this long
   ttlSecondsAfterFinished: 86400  # the Job (and its log) stays a day
   heapMb: 512
   resources:
@@ -520,7 +531,8 @@ migrations:
 #
 #   1. a mongodump of the 1.x database onto the backups claim (backupMongo;
 #      needs backup.enabled — the claim — from 1.x),
-#   2. `tasksense-migrate up` on the new PostgreSQL (the migration Job),
+#   2. `tasksense-migrate up` on the new PostgreSQL (the migration Job; its
+#      pre-build has nothing to do on a new database),
 #   3. tasksense-mongo-import preflight, load and reconcile (importData),
 #      reading the 1.x MongoDB and never writing to it.
 #

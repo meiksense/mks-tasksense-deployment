@@ -6,6 +6,8 @@
 #   ./scripts/upgrade.sh 2.1.0
 #   ./scripts/upgrade.sh 2.1.0 --offline    load the images from ./images (offline bundle)
 #   ./scripts/upgrade.sh 2.1.0 --yes        no questions; on failure, restore automatically
+#   ./scripts/upgrade.sh 2.1.0 --no-prebuild  leave the new release's large indexes
+#                                           to its migrations (built while stopped)
 #
 #   ./scripts/upgrade.sh 2.0.0 --from-v1    from 1.1.x (MongoDB) to 2.0 (PostgreSQL):
 #        [--no-import]                      an empty 2.0 (then Jira re-sync) instead of the import
@@ -19,17 +21,23 @@
 #
 #   1. preflight against the target version
 #   2. fetch the target images — while the old version is still serving
-#   3. stop the app and the worker, then back up (database, files, .env), so
+#   3. pre-build the target's large indexes (`tasksense-migrate prebuild` from
+#      its image, CREATE INDEX CONCURRENTLY) — still while the old version
+#      serves, so its migrations skip them instead of building them during
+#      the outage; on a large database this is most of the migration time
+#   4. stop the app and the worker, then back up (database, files, .env), so
 #      the copy is exact: nothing writes after it is taken
-#   4. switch TASKSENSE_VERSION and run the target's migrations (one-shot)
-#   5. start, and wait for health
+#   5. switch TASKSENSE_VERSION and run the target's migrations (one-shot)
+#   6. start, and wait for health
 #
-# If anything fails before step 4, the old version is started again and
-# nothing has changed. If it fails after the migrations ran, the database may
-# already be in the new version's shape, which the old one may not read — so
-# the pre-upgrade backup is restored together with the old version (asked,
-# default yes; automatic with --yes). Skipping releases is fine: migrations
-# apply in order. Going back to an older version is rollback.sh, not this.
+# If anything fails before step 5, the old version is started again and
+# nothing has changed but the indexes step 3 finished, which the old version
+# ignores and the next attempt reuses. If it fails after the migrations ran,
+# the database may already be in the new version's shape, which the old one
+# may not read — so the pre-upgrade backup is restored together with the old
+# version (asked, default yes; automatic with --yes). Skipping releases is
+# fine: migrations apply in order. Going back to an older version is
+# rollback.sh, not this.
 
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -41,6 +49,7 @@ OFFLINE=0
 FROM_V1=0
 NO_IMPORT=0
 ACCEPT_FINDINGS=0
+NO_PREBUILD=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --offline) OFFLINE=1; shift ;;
@@ -48,12 +57,13 @@ while [ $# -gt 0 ]; do
     --from-v1) FROM_V1=1; shift ;;
     --no-import) NO_IMPORT=1; shift ;;
     --accept-findings) ACCEPT_FINDINGS=1; shift ;;
-    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --no-prebuild) NO_PREBUILD=1; shift ;;
+    -h|--help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)        die "unknown option: $1" "Run with --help." ;;
     *)         [ -z "${TARGET}" ] || die "one version at a time"; TARGET="${1#v}"; shift ;;
   esac
 done
-[ -n "${TARGET}" ] || die "usage: upgrade.sh <version> [--offline] [--yes] [--from-v1 [--no-import] [--accept-findings]]" \
+[ -n "${TARGET}" ] || die "usage: upgrade.sh <version> [--offline] [--yes] [--no-prebuild] [--from-v1 [--no-import] [--accept-findings]]" \
   "Releases: https://github.com/meiksense/mks-tasksense-deployment/releases"
 semver_valid "${TARGET}" || die "${TARGET} is not a release number" "Use the version from the release page, e.g. 1.2.0 — without a leading v."
 
@@ -93,7 +103,7 @@ if [ "${CURRENT%%.*}" = "${TARGET%%.*}" ] && [ $((TGT_MINOR - CUR_MINOR)) -gt 1 
 fi
 
 # What has happened so far, so the message on the way out is the truth.
-STAGE_REACHED=checks       # checks → stopped → backed-up → switched → migrating → starting → done
+STAGE_REACHED=checks       # checks → prebuild → checks → stopped → backed-up → switched → migrating → starting → done
 SCHEMA_BEFORE=""
 BACKUP=""
 RECORD="$(mktemp)"
@@ -106,6 +116,7 @@ on_exit() {
     warn "the upgrade stopped at: ${STAGE_REACHED}"
     case "${STAGE_REACHED}" in
       checks)     warn "nothing was changed" ;;
+      prebuild)   warn "nothing was stopped or migrated — ${CURRENT} is still serving; indexes the pre-build finished stay, and the next attempt reuses them" ;;
       stopped)    warn "the application is stopped; nothing else changed — start it: ./tasksense, or ${COMPOSE[*]} up -d" ;;
       backed-up)  warn "the application is stopped; the database is untouched. Backup: ${BACKUP}" ;;
       *)          warn "TASKSENSE_VERSION may be ${TARGET} and migrations may have run. Backup: ${BACKUP:-none}"
@@ -138,7 +149,24 @@ fi
 ensure_image "$(postgres_image)" >/dev/null 2>&1 || warn "$(postgres_image) is not on this host — the backup step needs it"
 ok "${TARGET_IMAGE}"
 
-# ── 3. Stop, then back up ────────────────────────────────────────────────────
+# ── 3. The new indexes, while the old version still serves ───────────────────
+# CREATE INDEX CONCURRENTLY: no write waits on it, so users keep working. What
+# it builds the migrations find (CREATE INDEX IF NOT EXISTS) instead of
+# building it after the stop below — on a large database, most of the outage.
+# It reads every row of the tables it indexes: on a busy system it competes
+# for I/O, and it needs the indexes' size free on the database's disk.
+if [ "${NO_PREBUILD}" = "1" ]; then
+  note "no pre-build (--no-prebuild): the migrations build the new indexes while the application is stopped"
+else
+  step "Pre-building ${TARGET}'s new indexes (${CURRENT} keeps serving)"
+  STAGE_REACHED=prebuild
+  run_prebuild "${TARGET}" || die "the pre-build of ${TARGET}'s indexes failed" \
+    "The output above names the cause — free disk on the database is the usual one." \
+    "Run the upgrade again once it is fixed, or with --no-prebuild to let the migrations build them while the application is stopped."
+  STAGE_REACHED=checks
+fi
+
+# ── 4. Stop, then back up ────────────────────────────────────────────────────
 step "Stopping the application"
 stop_app_tier
 STAGE_REACHED=stopped
@@ -163,7 +191,7 @@ BACKUP="$(cat "${RECORD}")"
 record_upgrade_state "${CURRENT}" "${BACKUP}"
 STAGE_REACHED=backed-up
 
-# ── 4. Switch and migrate ────────────────────────────────────────────────────
+# ── 5. Switch and migrate ────────────────────────────────────────────────────
 step "Switching to ${TARGET}"
 cp "${ENV_FILE}" "${ENV_FILE}.bak"
 env_set "${ENV_FILE}" TASKSENSE_VERSION "${TARGET}"
@@ -223,7 +251,7 @@ recover() {
 [ "${MIGRATE_OK}" = "1" ] || recover "the migrations of ${TARGET} failed"
 ok "schema migrated"
 
-# ── 5. Start and verify ──────────────────────────────────────────────────────
+# ── 6. Start and verify ──────────────────────────────────────────────────────
 step "Starting ${TARGET}"
 STAGE_REACHED=starting
 compose_up || recover "${TARGET} did not start"

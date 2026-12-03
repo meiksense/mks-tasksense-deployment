@@ -43,7 +43,7 @@ fresh() {  # fresh [fixture overrides…] — a new sandbox with a configured .e
   sandbox "${WORK}/case-${CASE}"
   printf '#!/usr/bin/env bash\nexit 0\n' > "${SANDBOX}/scripts/preflight.sh"
   fixture_env "${SANDBOX}/compose/.env" "$@"
-  unset FAKE_RUNNING FAKE_PENDING FAKE_BAD_VERSION FAKE_BAD_STAGE FAKE_DUMP_FAIL FAKE_IMAGE_RC FAKE_SCHEMA FAKE_APP_REPLICAS FAKE_VOLUMES
+  unset FAKE_RUNNING FAKE_PENDING FAKE_BAD_VERSION FAKE_BAD_STAGE FAKE_DUMP_FAIL FAKE_IMAGE_RC FAKE_SCHEMA FAKE_APP_REPLICAS FAKE_VOLUMES FAKE_PREBUILD
 }
 envv() { sed -n "s/^$1=//p" "${SANDBOX}/compose/.env" | tail -n1; }
 # $1 is a glob on purpose (tasksense-*Z.tar.gz) — quoting it would match nothing.
@@ -260,6 +260,10 @@ out="$("${SANDBOX}/scripts/upgrade.sh" "${NEXT}" 2>&1)"; rc=$?
 check "upgrades" "0" "${rc}"
 check "TASKSENSE_VERSION is switched" "${NEXT}" "$(envv TASKSENSE_VERSION)"
 before "the new image is fetched while the old version still serves" "^pull ghcr.io/meiksense/mks-tasksense:${NEXT}" "^stop -t 45 tasksense-app"
+before "the new indexes are pre-built after the new image is there" "^pull ghcr.io/meiksense/mks-tasksense:${NEXT}" "tasksense-migrate prebuild$"
+before "and while the old version still serves" "tasksense-migrate prebuild$" "^stop -t 45 tasksense-app"
+contains "by the new version's image" "prebuild with ${NEXT}" "$(docker_calls)"
+contains "showing what it builds" "prebuild: done in" "${out}"
 before "the app is stopped before the backup" "^stop -t 45 tasksense-app" "pg_dump"
 before "the backup is taken before the migrations" "pg_dump" "run --rm -T migrate$"
 before "the migrations run before the app starts" "run --rm -T migrate$" " up -d$"
@@ -267,6 +271,33 @@ B="$(newest 'tasksense-pre-upgrade-*Z.tar.gz')"
 contains "the pre-upgrade backup is exact" "\"consistent\": true" "$(manifest "${B}")"
 check "the way back is recorded" "${CUR} backup=${B}" "$(tr '\n' ' ' < "${SANDBOX}/.previous-version" | sed 's/ $//')"
 contains "and named" "./scripts/rollback.sh" "${out}"
+
+fresh
+export FAKE_RUNNING="tasksense-app tasksense-postgres" FAKE_PENDING=2 FAKE_PREBUILD=fail
+out="$("${SANDBOX}/scripts/upgrade.sh" "${NEXT}" 2>&1)"; rc=$?
+check "a failed pre-build stops the upgrade" "1" "${rc}"
+contains "saying so" "the pre-build of ${NEXT}'s indexes failed" "${out}"
+contains "with the database's own words" "No space left on device" "${out}"
+contains "and that the old version never stopped" "${CUR} is still serving" "${out}"
+contains "and the way past it" "--no-prebuild" "${out}"
+check "nothing was stopped" "0" "$(grep -c '^stop' "${FAKE_LOG}" || true)"
+check "no backup was taken" "0" "$(grep -c 'pg_dump' "${FAKE_LOG}" || true)"
+check "no migration ran" "0" "$(migrations_run)"
+check "the version is untouched" "${CUR}" "$(envv TASKSENSE_VERSION)"
+
+fresh
+export FAKE_RUNNING="tasksense-app tasksense-postgres" FAKE_PENDING=2 FAKE_PREBUILD=unsupported
+out="$("${SANDBOX}/scripts/upgrade.sh" "${NEXT}" 2>&1)"; rc=$?
+check "a release without the pre-build step upgrades" "0" "${rc}"
+contains "saying its migrations build their own indexes" "${NEXT} has no pre-build step" "${out}"
+check "its migrations ran" "1" "$(migrations_run)"
+
+fresh
+export FAKE_RUNNING="tasksense-app tasksense-postgres" FAKE_PENDING=2
+out="$("${SANDBOX}/scripts/upgrade.sh" "${NEXT}" --no-prebuild 2>&1)"; rc=$?
+check "--no-prebuild upgrades" "0" "${rc}"
+lacks "without the pre-build" "tasksense-migrate prebuild" "$(docker_calls)"
+contains "and says where the indexes are built instead" "the migrations build the new indexes while the application is stopped" "${out}"
 
 fresh
 out="$(FAKE_PENDING=0 "${SANDBOX}/scripts/upgrade.sh" "${SKIP}" 2>&1)"; rc=$?

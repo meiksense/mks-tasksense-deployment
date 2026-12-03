@@ -10,6 +10,15 @@ metadata:
     # The processes run with MIGRATE_ON_START=false, so this Job is what makes
     # the schema ready — once, from one place.
     #
+    # First, in an init container, `tasksense-migrate prebuild`
+    # (migrations.prebuild.enabled): the new release's large indexes are built
+    # with CREATE INDEX CONCURRENTLY while the previous release still serves
+    # (pre-upgrade hooks run before the Deployments change), so no write waits
+    # on them; `up` then finds them (CREATE INDEX IF NOT EXISTS) instead of
+    # building them in its transaction with those tables' writes held. On a
+    # fresh database — every install, the upgrade from 1.x — it has nothing to
+    # do. activeDeadlineSeconds covers both containers.
+    #
     # The migrator is safe under concurrency on its own (it takes a PostgreSQL
     # advisory lock), so this is not what prevents a double-apply. What it
     # buys is that a failed migration fails the *upgrade*, visibly, instead of
@@ -42,6 +51,26 @@ spec:
       enableServiceLinks: false
       {{- include "tasksense.imagePullSecrets" (dict "root" $ "hook" true) | nindent 6 }}
       {{- include "tasksense.appPodSecurityContext" . | nindent 6 }}
+      {{- if (dig "prebuild" "enabled" true .Values.migrations) }}
+      initContainers:
+        - name: prebuild
+          image: {{ include "tasksense.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["tasksense-migrate", "prebuild"]
+          {{- include "tasksense.containerSecurityContext" . | nindent 10 }}
+          env: {{- include "tasksense.processEnv" (dict "root" $ "role" "migrate" "heapMb" .Values.migrations.heapMb) | nindent 12 }}
+          {{- include "tasksense.envFrom" (dict "root" $ "hook" true) | nindent 10 }}
+          resources: {{- toYaml .Values.migrations.resources | nindent 12 }}
+          volumeMounts:
+            - name: scratch
+              mountPath: /app/data/tmp
+            - name: tmp
+              mountPath: /tmp
+            {{- include "tasksense.certsMount" . | nindent 12 }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      {{- end }}
       containers:
         - name: migrate
           image: {{ include "tasksense.image" . }}

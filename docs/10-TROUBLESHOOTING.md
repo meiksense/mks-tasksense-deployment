@@ -420,6 +420,32 @@ guess: restore the backup taken before the upgrade
 ([08-UPGRADE › Rolling back](08-UPGRADE.md#rolling-back)), or send the migrate
 log to support.
 
+### The pre-build of the new indexes stopped
+
+**Symptom:** `upgrade.sh` stops at "the pre-build of 2.x.y's indexes failed"
+with the previous version still serving, or the Helm upgrade fails in the
+migration Job's `prebuild` container
+(`kubectl -n tasksense logs job/tasksense-migrate -c prebuild`).
+
+**Cause:** usually the database's disk — an index needs its own size free,
+and its write-ahead log about as much again while it builds — or the Job's
+`activeDeadlineSeconds` on a large database. A build that stops half-way
+leaves its index marked **INVALID**: PostgreSQL keeps maintaining it but no
+query uses it.
+
+**Fix:** free the space (or raise the deadline) and run the upgrade again.
+Nothing has to be cleaned up by hand: the next pre-build drops an INVALID
+index it declares and builds it again, keeps the ones it finished, and
+`tasksense-migrate up` drops such a leftover before its migration builds the
+index itself. To look:
+
+```bash
+docker compose -f compose/docker-compose.yml exec postgres \
+  psql -U tasksense -d tasksense -c "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid"
+```
+
+Expected after a successful upgrade: no rows.
+
 ### `sorry, too many clients already`
 
 ```

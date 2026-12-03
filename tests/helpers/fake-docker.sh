@@ -24,6 +24,9 @@
 #   FAKE_BAD_VERSION       TASKSENSE_VERSION whose `migrate` / `up` fail
 #   FAKE_BAD_STAGE         migrate | up — where that version fails (up); a
 #                          failed migrate leaves the schema dirty, one version on
+#   FAKE_PREBUILD          ok | fail | unsupported — what `tasksense-migrate
+#                          prebuild` does (ok); every run is also logged as
+#                          "prebuild with <the TASKSENSE_VERSION Compose would use>"
 #   FAKE_IMAGE_RC          exit code of `image inspect` (0: present)
 #   FAKE_VOLUMES           the volumes that exist, space-separated; unset, every
 #                          `volume inspect` answers FAKE_VOLUME_RC (0: present)
@@ -86,6 +89,17 @@ compose_cmd() {
         *" tasksense-migrate version"*)
           read -r v d <<< "$(schema_get)"
           printf 'schema version %s (dirty=%s)\n' "${v}" "${d}"
+          return 0 ;;
+        *" tasksense-migrate prebuild"*)
+          # Compose's interpolation: the shell's TASKSENSE_VERSION outranks the env file.
+          printf 'prebuild with %s\n' "${TASKSENSE_VERSION:-$(version_in "${envf}")}" >> "${FAKE_LOG}"
+          case "${FAKE_PREBUILD:-ok}" in
+            unsupported) echo 'migrate: unknown command "prebuild"' >&2; return 1 ;;
+            fail) echo 'migrate: prebuild: 000058_search_words: index task_comments_text_words: ERROR: could not extend file: No space left on device (SQLSTATE 53100)' >&2; return 1 ;;
+          esac
+          read -r v d <<< "$(schema_get)"
+          printf 'prebuild: schema version %s — pre-building for 000058_search_words\n' "${v}"
+          printf 'prebuild: done in 2s — 4 built, 0 already there, 0 dropped and rebuilt, 0 left to up\n'
           return 0 ;;
         *" mongo-import "*)
           for a in preflight load reconcile; do

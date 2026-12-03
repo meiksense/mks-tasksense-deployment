@@ -15,7 +15,8 @@
 #      the MongoDB dump, the files, the configuration — 1.x's restore.sh
 #      restores it
 #   5. the 2.0 configuration takes the place of the 1.x one; PostgreSQL starts
-#      and `tasksense-migrate up` builds the schema
+#      and `tasksense-migrate up` builds the schema (after the pre-build of
+#      upgrade.sh's step 3, which has nothing to do on this new database)
 #   6. unless --no-import: tasksense-mongo-import preflight, load, reconcile —
 #      reading the 1.x MongoDB, never writing to it
 #   7. 2.0 starts, and is checked healthy
@@ -152,6 +153,14 @@ STAGE_V1=switched
 if postgres_volume_exists; then
   note "${POSTGRES_VOLUME} exists already (an earlier attempt?) — the import upserts into it"
 fi
+# The pre-build (upgrade.sh's step 3) does not matter here; it runs so that
+# both paths take the same steps. The 2.0 database is new, so `up` builds
+# every index on empty tables in seconds (the import fills them after), and
+# nothing serves on PostgreSQL that a build could hold up — 1.x runs on
+# MongoDB. It says "fresh database" and returns; on the volume of an earlier
+# attempt it finds the indexes there, or builds what a newer target adds
+# while nothing waits on it.
+run_prebuild "${TARGET}" || die "tasksense-migrate prebuild failed — the output above names the cause"
 run_migrations || die "tasksense-migrate up failed — the output above names the cause"
 ok "schema $(schema_version)"
 

@@ -56,7 +56,7 @@ rate-limit counters as rows. What they do need is shared file storage: a
 | HorizontalPodAutoscaler `<release>` *(opt-in)* | `autoscaling.*`, `autoscaling/v2` |
 | PodDisruptionBudget `<release>` *(opt-in)* | `maxUnavailable: 1` for the API pods |
 | Deployment `<release>-worker` *(opt-in)* | The import worker, `WORKER_ROLE=worker` — imports only. The Jira site-backup import it is for is not yet available in 2.0.0; it follows in 2.x |
-| Job `<release>-migrate` (hook) | `tasksense-migrate up` — schema migrations, **before** the new pods start, on install and upgrade |
+| Job `<release>-migrate` (hook) | `tasksense-migrate up` — schema migrations, **before** the new pods start, on install and upgrade; first, in an init container, `tasksense-migrate prebuild` — a release's large indexes built `CONCURRENTLY` while the previous release serves ([08-UPGRADE](08-UPGRADE.md#large-indexes-built-before-the-outage)) |
 | Job `<release>-pre-upgrade-backup` (hook, opt-in) | `pg_dump -Fc` before the migrations of every upgrade |
 | CronJob `<release>-backup` *(opt-in)* | Nightly `pg_dump -Fc` |
 | Hook Jobs of the upgrade from 1.x *(only with `upgrade.fromV1`)* | Configuration copies, the 1.x `mongodump`, the import — [08-UPGRADE](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift) |
@@ -822,7 +822,8 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | `serviceAccount.create` / `automountToken` | `true` / `false` | |
 | `migrations.enabled` | `true` | Hook Job running `tasksense-migrate up`; `false` → the processes migrate at start (`MIGRATE_ON_START=true`) |
 | `migrations.backupBeforeUpgrade` | `true` | Pre-upgrade dump (needs `backup.enabled`) |
-| `migrations.activeDeadlineSeconds` / `ttlSecondsAfterFinished` / `backoffLimit` | `1800` / `86400` / `0` | |
+| `migrations.prebuild.enabled` | `true` | The migration Job's init container `tasksense-migrate prebuild`; `false` → the migrations build their large indexes in their transactions (also for an image older than the command) |
+| `migrations.activeDeadlineSeconds` / `ttlSecondsAfterFinished` / `backoffLimit` | `1800` / `86400` / `0` | The deadline covers the pre-build and the migration together |
 | `persistence.enabled` / `accessMode` / `size` / `storageClass` / `existingClaim` | `true` / `ReadWriteOnce` / `50Gi` / `""` / `""` | Data volume, mounted at `/app/data` (1.x: `/app/api/data` — the same claim, the same files) |
 | `backup.enabled` / `schedule` / `timeZone` / `retentionDays` / `suspend` | `false` / `0 2 * * *` / `""` / `30` / `false` | |
 | `backup.image.repository` / `tag` | `postgres` / `17` | `pg_dump`; through `global.imageRegistry` |

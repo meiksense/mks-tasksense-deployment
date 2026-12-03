@@ -327,6 +327,35 @@ run_migrations() {
   compose run --rm -T migrate
 }
 
+# Build a version's new large indexes before its migrations, with no write
+# waiting on them: `tasksense-migrate prebuild` from <version>'s image, against
+# the database the installed version uses, while that version still serves.
+# For every migration of <version> not applied yet that declares one, it runs
+# CREATE INDEX CONCURRENTLY IF NOT EXISTS with the migration's own definition;
+# the migration then finds the index and skips it, instead of building it
+# with the application stopped. It shows the build's progress as it goes. Safe
+# to run again: what is built stays, an interrupted build's leftover is
+# dropped and built again. A fresh database has nothing to pre-build.
+#
+#   run_prebuild <version>   0: done, nothing to do, or <version> predates the
+#                            command (its migrations build their own indexes);
+#                            1: it failed — the installed version still serves
+run_prebuild() {
+  local version="$1" log rc
+  log="$(mktemp)"
+  # The shell's TASKSENSE_VERSION outranks the env file in Compose's
+  # interpolation: the target's image, the configuration left as it is.
+  ( export TASKSENSE_VERSION="${version}"; compose run --rm -T migrate tasksense-migrate prebuild ) 2>&1 \
+    | tee "${log}" | sed 's/^/  /'
+  rc="${PIPESTATUS[0]}"
+  if [ "${rc}" -ne 0 ] && grep -q 'unknown command "prebuild"' "${log}"; then
+    note "${version} has no pre-build step: its migrations build their own indexes"
+    rc=0
+  fi
+  rm -f "${log}"
+  return "${rc}"
+}
+
 # The schema version the database is at ("12"), "12-dirty" after a migration
 # that failed half-way, empty when it cannot tell. Asked with the configured
 # version's image: `tasksense-migrate version` changes nothing.

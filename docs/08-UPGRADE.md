@@ -84,17 +84,21 @@ What it does, in order:
    upgrade before anything has changed.
 2. **Fetches the new image** — pulls it, or loads it with `--offline` — while
    the old version is still serving.
-3. **Stops the application and the workers** — with the `replicas` profile,
+3. **Pre-builds the new version's large indexes**, still while the old
+   version is serving: `tasksense-migrate prebuild` from the new image
+   ([Large indexes](#large-indexes-built-before-the-outage)). For most
+   releases it has nothing to do and says so at once.
+4. **Stops the application and the workers** — with the `replicas` profile,
    every API container — then takes a **backup**
    (`backups/tasksense-pre-upgrade-<timestamp>.tar.gz`: a `pg_dump` of the
    database, bundled or your own, the data volume and the configuration).
    Nothing writes after it is taken, so it is exact. If the backup fails, the
    previous version is started again and nothing has changed.
-4. **Records the rollback point** in `.previous-version`: the previous version
+5. **Records the rollback point** in `.previous-version`: the previous version
    and which backup belongs to it.
-5. **Switches `TASKSENSE_VERSION`** and runs the new version's **migrations**
+6. **Switches `TASKSENSE_VERSION`** and runs the new version's **migrations**
    (the one-shot `migrate` service, `tasksense-migrate up`).
-6. **Starts the new version** and waits for its health check.
+7. **Starts the new version** and waits for its health check.
 
 It ends by printing the version it verified, the path of the pre-upgrade
 backup, and the command that goes back. Then check:
@@ -120,6 +124,55 @@ log then interleaves every replica, each line prefixed with its container.
 Compose has no rolling update: the `replicas` topology upgrades with the same
 stop–backup–migrate–start window as one process.
 
+#### Large indexes: built before the outage
+
+Each migration runs in one transaction. An index a release adds to a large
+table — tasks, comments, history, worklogs, the search tables — built inside
+that transaction holds every write to the table until the commit, and on a
+large database it is most of the migration's time. So a release marks such
+indexes, and `upgrade.sh` builds them first, with `CREATE INDEX
+CONCURRENTLY`, while the old version is still serving:
+
+- **Nobody waits on it.** Users keep working; the build reads every row of
+  the tables it indexes, so their writes are a little slower, not held. It
+  waits, in turn, for transactions that were already running when it
+  started: a long one — a `pg_dump` of the database in progress — delays its
+  last phase until it ends.
+- **The migration then skips them** — it creates them with `CREATE INDEX IF
+  NOT EXISTS`, under the same names and definitions — and takes seconds.
+- **It is safe to run again.** The indexes it finished stay; one left
+  half-built by an interruption is dropped and built again on the next run.
+  `tasksense-migrate up` drops such a leftover itself as well, so a migration
+  never keeps an index that was not finished.
+- **A fresh database has nothing to pre-build**: every new install, and the
+  upgrade from 1.x, whose PostgreSQL database is new.
+
+What to plan for, as an example — a database of 2 million tasks and 10
+million comments, and a release that adds four search indexes over the task
+titles, descriptions and comments:
+
+| | |
+| --- | --- |
+| Time | About an hour, while users work. It reads each table it indexes twice and waits for running transactions between its phases, so it takes about twice as long as the same indexes built inside the migration — about 30 minutes, which on Docker Compose is 30 more minutes of outage. |
+| Free disk on the database | About 2 GB for the indexes, and about as much again of write-ahead log while they build — kept longer where WAL is archived or replicated, until it is shipped. |
+| The migration afterwards | Under a second for those indexes. |
+| Writes while it runs | None waits for it. They are slower while it competes for CPU and disk: on the test machine a task edit's 95th percentile went from about 60 to about 120 ms, a comment's from about 30 to about 75 ms. |
+
+A release that has such indexes says so in its release notes, with its own
+estimate. To see what one would build, and on which tables, without changing
+anything (the old version keeps running):
+
+```bash
+cd compose
+TASKSENSE_VERSION=2.1.0 docker compose --env-file .env run --rm -T migrate \
+  tasksense-migrate prebuild -dry-run
+```
+
+`--no-prebuild` skips the step: the migrations then build the indexes
+themselves, while the application is stopped. The pre-upgrade backup is taken
+after the pre-build, so it contains the new indexes; restoring it — a rollback
+— rebuilds them with the rest, and the previous version ignores them.
+
 #### Which versions you can go to
 
 | From → to | |
@@ -136,6 +189,7 @@ is true:
 
 | What failed | State afterwards | What it does |
 | --- | --- | --- |
+| The pre-build of the new indexes | Nothing was stopped: the previous version is still serving. The indexes it finished stay (the previous version ignores them) | Stops the upgrade. Fix the cause — usually free disk on the database — and re-run; or `--no-prebuild`. |
 | Before the migration (preflight, backup, pulling the image) | The database is untouched | Starts the previous version again. Fix the cause and re-run. |
 | The migration, or the new version's start, **after** migrations ran | The database has the new shape; the old version cannot be trusted on it | **Restores the pre-upgrade backup and the previous version.** Because the application was stopped before the backup, this loses nothing. |
 
@@ -222,18 +276,34 @@ The chart version is the application version. What happens:
 
 1. **Pre-upgrade hooks:** with backups enabled,
    `migrations.backupBeforeUpgrade` dumps the database (`pg_dump -Fc`) to the
-   backup PVC; then the migration Job runs `tasksense-migrate up`.
+   backup PVC; then the migration Job runs `tasksense-migrate prebuild` in an
+   init container — the new release's large indexes, built `CONCURRENTLY`
+   while the previous release still serves
+   ([Large indexes](#large-indexes-built-before-the-outage)) — and
+   `tasksense-migrate up`.
 2. The API, sync, automation and import-worker pods are replaced — pod by
    pod for a rolling-safe release, all at once with `Recreate`.
 
 Check:
 
 ```bash
+kubectl -n tasksense logs job/tasksense-migrate -c prebuild
 kubectl -n tasksense logs job/tasksense-migrate
 kubectl -n tasksense rollout status deploy/tasksense
 kubectl -n tasksense rollout status deploy/tasksense-sync    # the sync worker, unless jiraSync.enabled: false
 helm test tasksense -n tasksense --logs
 ```
+
+`migrations.activeDeadlineSeconds` (default 1800) covers the pre-build and
+the migration together. When the release notes announce a long pre-build,
+raise it, and `helm --timeout` with it, past their estimate — the example in
+[Large indexes](#large-indexes-built-before-the-outage) needs about an hour,
+twice the default. If the deadline
+stops the Job, the upgrade fails with the previous release still serving, and
+the next `helm upgrade` carries on with the indexes not built yet.
+`migrations.prebuild.enabled: false` leaves them to the migration, which then
+holds writes to those tables while it builds them — and is also the setting
+for an image older than the pre-build step.
 
 > The hook Jobs run while the **previous** version is still serving, because
 > Helm runs pre-upgrade hooks before it changes the Deployments — writes made
@@ -425,7 +495,10 @@ order:
    `mongodump` of `MONGODB_DB`, the data volume and `.env` — as
    `backups/tasksense-pre-v2-<stamp>.tar.gz`. It is a 1.x archive:
    1.x's `restore.sh` restores it.
-5. **Starts PostgreSQL** and runs `tasksense-migrate up`.
+5. **Starts PostgreSQL** and runs `tasksense-migrate up`. The pre-build
+   step of an upgrade within 2.x runs before it, and has nothing to do: the
+   database is new, so the migrations create every index on empty tables
+   and the import fills them, while nothing serves on PostgreSQL yet.
 6. **Imports**, unless `--no-import`: starts the 1.x MongoDB **read-only for
    the import** (profile `v1-mongo`, the same `tasksense-mongo-data` volume —
    or reads your own `MONGODB_URI`) and runs `tasksense-mongo-import`
@@ -516,7 +589,8 @@ ones (same names, same data PVC):
 
 1. copies of the configuration the Jobs need;
 2. the 1.x `mongodump` to the backups PVC (`upgrade.backupMongo`);
-3. `tasksense-migrate up` — the migration Job;
+3. `tasksense-migrate up` — the migration Job (its pre-build init container
+   has nothing to do on the new database);
 4. the import: `preflight`, `load`, `reconcile`.
 
 Check:
