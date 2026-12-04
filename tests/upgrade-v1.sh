@@ -126,6 +126,8 @@ check "bundled-mongo became bundled-postgres; the rest kept" "bundled-postgres,j
 PGPW="$(envv POSTGRES_PASSWORD)"
 check "with a generated PostgreSQL password, hex" "ok" "$(printf '%s' "${PGPW}" | grep -Eq '^[0-9a-f]{48}$' && echo ok || echo "got '${PGPW}'")"
 check "1.x's default image name is dropped" "" "$(envv TASKSENSE_IMAGE)"
+check "SWAGGER_ENABLED=false became API_DOCS_ENABLED=false — the reference stays hidden" "false" "$(envv API_DOCS_ENABLED)"
+check "and the old name is gone" "no" "$(grep -q '^SWAGGER_ENABLED=' "${SANDBOX}/compose/.env" && echo yes || echo no)"
 check "STORAGE_SECRET is 1.x's, unchanged" "${SECRET}" "$(envv STORAGE_SECRET)"
 check "MONGO_USER / MONGO_PASSWORD stay, for the import" "tasksense ${MONGO_PW}" "$(envv MONGO_USER) $(envv MONGO_PASSWORD)"
 check "the file stays readable by its owner only" "600" "$(mode_of "${SANDBOX}/compose/.env")"

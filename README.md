@@ -82,7 +82,7 @@ cp compose/.env.example compose/.env && chmod 600 compose/.env
 #    → edit compose/.env: APP_URL, CORS_ALLOWED_ORIGINS, FIRST_ADMIN_EMAIL,
 #      STORAGE_SECRET (openssl rand -base64 32), POSTGRES_PASSWORD (openssl rand -hex 24),
 #      LICENSE_KEY. The template already carries the recommended defaults
-#      (SESSION_TTL_HOURS=12, SWAGGER_ENABLED=false, AGENT_EXECUTOR=off) — keep them.
+#      (SESSION_TTL_HOURS=12, API_DOCS_ENABLED=false, AGENT_EXECUTOR=off) — keep them.
 
 # 4. Check it before starting anything
 ./scripts/preflight.sh
@@ -138,7 +138,7 @@ certs:
   existingConfigMap: tasksense-ca
 config:
   sessionTtlHours: 12              # the chart's defaults already; stated for the reviewer
-  swaggerEnabled: false
+  apiDocsEnabled: false
 EOF
 
 # 5. Install from the OCI registry (migrations run first, as a hook Job)

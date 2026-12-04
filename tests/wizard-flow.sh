@@ -59,7 +59,7 @@ answers = [
     "1",                                    # 8 log format: json
     "1",                                    #   log level: info
     "n\n",                                  #   metrics?
-    "n\n",                                  #   API browser?
+    "n\n",                                  #   API reference?
     "n\n",                                  #   egress allowlist?
     "2",                                    # 9 sizing: up to 200
 ]
@@ -176,7 +176,8 @@ check "AI off" "off" "$(value_of "${OUT}" AGENT_DISPATCHER)"
 
 # Asked, with the recommended defaults offered.
 check "session lifetime: the 12-hour default" "12" "$(value_of "${OUT}" SESSION_TTL_HOURS)"
-check "API browser off" "false" "$(value_of "${OUT}" SWAGGER_ENABLED)"
+check "API reference off" "false" "$(value_of "${OUT}" API_DOCS_ENABLED)"
+check "under its 2.0 name only" "" "$(value_of "${OUT}" SWAGGER_ENABLED)"
 
 # The profiles: the bundled database, and the example's sync worker kept — with
 # the runner that must go with it. No import worker: 2.0.0 has nothing for it.

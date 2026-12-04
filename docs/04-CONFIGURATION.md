@@ -53,7 +53,7 @@ Three layers, each before the next can fail more confusingly:
    safe inside a URL, an external PostgreSQL that does not answer on its host
    and port, the import worker without `WORKER_ROLE=api`, `TRUST_PROXY` below 2
    behind the `replicas` load balancer, CA files missing from `certs/`,
-   `AGENT_EXECUTOR` other than `off`, Swagger on, a session lifetime of `0`,
+   `AGENT_EXECUTOR` other than `off`, the API reference on, a session lifetime of `0`,
    free disk, the port, and whether Compose accepts the file. Exit 0 = ready,
    1 = blocking problem; warnings do not fail.
 2. **Helm** refuses to render an unsupported values file: more than 20
@@ -94,7 +94,7 @@ These have no default; the stack does not start without them.
 
 For production, add the settings in
 [17-ENVIRONMENT › A hardened baseline](17-ENVIRONMENT.md#a-hardened-baseline):
-`SESSION_TTL_HOURS=12`, `SWAGGER_ENABLED=false`, `AGENT_EXECUTOR=off`, your CA
+`SESSION_TTL_HOURS=12`, `API_DOCS_ENABLED=false`, `AGENT_EXECUTOR=off`, your CA
 in `compose/certs/`, metrics with a token.
 
 ---

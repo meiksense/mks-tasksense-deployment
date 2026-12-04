@@ -191,7 +191,7 @@ Compose, the DBA prepares:
 | Account | `tasksense`, its own, never shared: owns the database (or has `CREATE` on it and its schema), so the migrations can create and change their tables ([16](16-EXTERNAL-DATABASES.md#what-tasksense-needs-from-the-database)) |
 | Extensions | `citext`, `pg_trgm`, `fuzzystrmatch` (all in contrib). The first migration creates them; on a managed or locked-down server where the account may not, a DBA creates them in the database first. `pg_stat_statements` recommended for diagnostics, optional |
 | Connections | **Session mode only**: directly, or PgBouncer with `pool_mode = session`. Transaction or statement pooling is **not supported** ([16](16-EXTERNAL-DATABASES.md#connection-pooling-and-pgbouncer)) |
-| Connection budget | `max_connections` covers every TaskSense process × (`DB_MAX_CONNS` + 3) — 20 + 3 per process by default ([16](16-EXTERNAL-DATABASES.md#the-connection-budget)) |
+| Connection budget | `max_connections` covers every API process × (`DB_MAX_CONNS` + 7) and every worker × (`DB_MAX_CONNS` + 2) at most — 27 per API process and 22 per worker by default ([16](16-EXTERNAL-DATABASES.md#the-connection-budget)) |
 | TLS | On; server certificate from your internal CA with a SAN matching the host in the URL; `sslmode=verify-full` |
 | Availability | A standby and a failover mechanism (operator, Patroni, managed service), behind one endpoint that always points at the primary ([15](15-SCALING-AND-HA.md)) |
 | Sizing | Small / medium / large in [11-SIZING](11-SIZING.md#postgresql); `shared_buffers` ≈ 25 % of RAM |
@@ -202,7 +202,7 @@ Compose, the DBA prepares:
 - [ ] Database, account and extensions created; `DATABASE_URL` handed over through the vault
 - [ ] TLS tested from the TaskSense host (`psql "postgres://tasksense@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=corp-ca.pem" -c 'select version()'`)
 - [ ] The pooler, if any, confirmed to be in session mode
-- [ ] `max_connections` covers the [budget](16-EXTERNAL-DATABASES.md#the-connection-budget): processes at most × (`DB_MAX_CONNS` + 3)
+- [ ] `max_connections` covers the [budget](16-EXTERNAL-DATABASES.md#the-connection-budget): API processes at most × (`DB_MAX_CONNS` + 7), plus the workers
 
 Redis is **not** needed. The Redis settings are kept exactly as in 1.x, but
 TaskSense 2.0 does not use Redis.

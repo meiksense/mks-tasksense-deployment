@@ -97,6 +97,13 @@ jobs:
           grep -q '"tasksense-migrate", "prebuild"' <<<"$(helm template t "$chart" -f "$base" --set migrations.prebuild=null)"
           grep -q 'DATABASE_URL:' <<<"$single"
           if grep -qE 'node dist/|/app/api/data|MONGODB_|NODE_OPTIONS|MIGRATE_ON_BOOT|REDIS_' <<<"$single"; then echo "1.x settings in a 2.0 render"; exit 1; fi
+          # API_DOCS_ENABLED (1.x: SWAGGER_ENABLED): off by
+          # default; values that still say config.swaggerEnabled are honoured
+          # while config.apiDocsEnabled is unset, and the new key wins over them.
+          grep -q 'API_DOCS_ENABLED: "false"' <<<"$single"
+          if grep -q 'SWAGGER_ENABLED' <<<"$single"; then echo "the old name SWAGGER_ENABLED renders"; exit 1; fi
+          grep -q 'API_DOCS_ENABLED: "true"' <<<"$(helm template t "$chart" -f "$base" --set config.swaggerEnabled=true)"
+          grep -q 'API_DOCS_ENABLED: "false"' <<<"$(helm template t "$chart" -f "$base" --set config.swaggerEnabled=true --set config.apiDocsEnabled=false)"
           # Several API pods need no Redis — only ReadWriteMany storage.
           multi="$(helm template t "$chart" -f "$chart/ci/multi-replica-values.yaml")"
           grep -q 'replicas: 5' <<<"$multi"

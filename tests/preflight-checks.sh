@@ -65,7 +65,8 @@ contains "it checks the compose file with this configuration" "docker-compose.ym
 contains "and names the bundled database" "+ bundled PostgreSQL (postgres:17-alpine), database tasksense, role tasksense" "${OUT}"
 contains "and the image" "+ application: ghcr.io/meiksense/mks-tasksense:$(example_version)" "${OUT}"
 contains "and the connection budget" "connection budget" "${OUT}"
-lacks "and has nothing to say about Swagger or sessions" "! SESSION_TTL_HOURS" "${OUT}"
+lacks "and has nothing to say about the API reference" "! the API reference" "${OUT}"
+lacks "or sessions" "! SESSION_TTL_HOURS" "${OUT}"
 lacks "nor about Redis, which 2.0 does not need" "Redis" "${OUT}"
 
 passes "the import worker with WORKER_ROLE=api passes" "COMPOSE_PROFILES=bundled-postgres,jira-sync,import-worker" "WORKER_ROLE=api"
@@ -105,7 +106,8 @@ blocks "an optional URL that is not one" "OIDC_ISSUER=sso.acme.invalid must be a
 blocks "a duration the application cannot read" "DB_STATEMENT_TIMEOUT=30 seconds is not a duration" "DB_STATEMENT_TIMEOUT=30 seconds"
 passes "a Go duration, or milliseconds" "DB_STATEMENT_TIMEOUT=1m30s" "DB_CONNECT_TIMEOUT=15000"
 blocks "a pool whose minimum exceeds its maximum" "DB_MIN_CONNS=30 is more than DB_MAX_CONNS=20" "DB_MIN_CONNS=30"
-blocks "a switch that is neither true nor false" "SWAGGER_ENABLED=nope must be true or false" "SWAGGER_ENABLED=nope"
+blocks "a switch that is neither true nor false" "API_DOCS_ENABLED=nope must be true or false" "API_DOCS_ENABLED=nope"
+blocks "the switch's old name, read alone, is checked too" "SWAGGER_ENABLED=nope must be true or false" "-API_DOCS_ENABLED" "SWAGGER_ENABLED=nope"
 blocks "latest instead of a version" "TASKSENSE_VERSION=latest" "TASKSENSE_VERSION=latest"
 fixture_env "${ENV}"
 run_preflight --target-version 2.1.0
@@ -137,7 +139,20 @@ blocks "demo sign-in" "AUTH_DEMO_LOGIN is on" "AUTH_DEMO_LOGIN=true"
 blocks "a cloud mail API" "RESEND_API_KEY is set" "RESEND_API_KEY=re_0123456789"
 warns "sessions that never expire" "SESSION_TTL_HOURS=0 — sessions never expire" "SESSION_TTL_HOURS=0"
 warns "the 30-day default" "SESSION_TTL_HOURS is unset" "-SESSION_TTL_HOURS"
-warns "Swagger left to the application's default (on)" "the API browser is ON" "-SWAGGER_ENABLED"
+warns "the API reference left to the application's default (on)" "the API reference is ON at /api-docs" "-API_DOCS_ENABLED"
+# SWAGGER_ENABLED, API_DOCS_ENABLED's name until 2.0.0: still read while the new
+# name is unset, with advice to rename it; beside the new name, ignored and said so.
+fixture_env "${ENV}" "-API_DOCS_ENABLED" "SWAGGER_ENABLED=false"
+run_preflight
+check "the old name alone blocks nothing" "" "$(blockers)"
+contains "and keeps the reference off" "SWAGGER_ENABLED=false — the API reference (/api-docs) is not served" "${OUT}"
+contains "with advice to rename it" "! SWAGGER_ENABLED is the old name of API_DOCS_ENABLED, still read while API_DOCS_ENABLED is unset" "${OUT}"
+warns "the old name saying true" "the API reference is ON at /api-docs" "-API_DOCS_ENABLED" "SWAGGER_ENABLED=true"
+fixture_env "${ENV}" "SWAGGER_ENABLED=nope"
+run_preflight
+check "beside the new name the old one is not read, so not checked" "" "$(blockers)"
+contains "it is said to be ignored" "! SWAGGER_ENABLED is the old name of API_DOCS_ENABLED and is ignored while API_DOCS_ENABLED is set" "${OUT}"
+contains "and the new name decides" "API_DOCS_ENABLED=false — the API reference (/api-docs) is not served" "${OUT}"
 warns "metrics without a token" "METRICS_ENABLED is on but METRICS_TOKEN is empty" "METRICS_ENABLED=true"
 warns "a non-loopback bind address" "BIND_ADDRESS=0.0.0.0" "BIND_ADDRESS=0.0.0.0"
 
@@ -205,12 +220,12 @@ run_preflight
 check "replicas without Redis and without the import worker passes" "" "$(blockers)"
 contains "it says how many, and behind what" "+ 4 API process(es) behind tasksense-lb" "${OUT}"
 contains "and checks both compose files together" "docker-compose.yml with docker-compose.replicas.yml is valid" "${OUT}"
-contains "and counts every copy into the connection budget" "6 processes x (DB_MAX_CONNS 20 + 3)" "${OUT}"
+contains "and counts every copy into the connection budget" "4 API process(es) x (DB_MAX_CONNS 20 + 7) + 1 worker(s) x (DB_MAX_CONNS 20 + 1)" "${OUT}"
 blocks "replicas with WORKER_ROLE=all" "the replicas profile is on but WORKER_ROLE=all" "${REPL}"
 blocks "more than 20 copies" "APP_REPLICAS=21 — at most 20 API processes are supported" "${REPL}" "WORKER_ROLE=api" "APP_REPLICAS=21"
 blocks "APP_REPLICAS without the profile" "APP_REPLICAS=3 but the replicas profile is off" "APP_REPLICAS=3"
 blocks "one proxy hop where there are two" "TRUST_PROXY=1 with the replicas profile" "${REPL}" "WORKER_ROLE=api" "TRUST_PROXY=1"
-warns "more connections than the bundled server allows" "12 processes x (DB_MAX_CONNS 20 + 3) = 276 connections, more than POSTGRES_MAX_CONNECTIONS=100" \
+warns "more connections than the bundled server allows" "10 API process(es) x (DB_MAX_CONNS 20 + 7) + 1 worker(s) x (DB_MAX_CONNS 20 + 1) + 2 for the migrate step = 293 connections, more than POSTGRES_MAX_CONNECTIONS=100" \
   "${REPL}" "WORKER_ROLE=api" "APP_REPLICAS=10" "POSTGRES_MAX_CONNECTIONS=100"
 fixture_env "${ENV}" "${REPL}" "WORKER_ROLE=api"
 OUT="$(FAKE_COMPOSE_VERSION=2.24.3 "${SANDBOX}/scripts/preflight.sh" --offline 2>&1)"; RC=$?

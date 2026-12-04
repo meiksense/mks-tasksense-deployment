@@ -455,11 +455,13 @@ FATAL: remaining connection slots are reserved for roles with the SUPERUSER attr
 
 **Cause:** the TaskSense processes together want more connections than the
 server's `max_connections`. Every process — each API replica and each worker —
-holds its own pool of up to `DB_MAX_CONNS` (20) plus up to three connections
-of its own, so adding replicas adds connections.
+holds its own pool of up to `DB_MAX_CONNS` (20) plus connections of its own —
+up to 7 in an API process, up to 2 in a worker — so adding replicas adds
+connections.
 
-**Fix:** keep processes × (`DB_MAX_CONNS` + 3) under `max_connections`, minus
-what your DBAs reserve. Lower `DB_MAX_CONNS`, or raise `max_connections`
+**Fix:** keep API processes × (`DB_MAX_CONNS` + 7), plus workers ×
+(`DB_MAX_CONNS` + 2), under `max_connections`, minus what your DBAs reserve.
+Lower `DB_MAX_CONNS`, or raise `max_connections`
 (bundled: `POSTGRES_MAX_CONNECTIONS`, default 200).
 [16-EXTERNAL-DATABASES › The connection budget](16-EXTERNAL-DATABASES.md#the-connection-budget).
 
@@ -475,8 +477,8 @@ what your DBAs reserve. Lower `DB_MAX_CONNS`, or raise `max_connections`
 - a slow statement is not cut off at `DB_STATEMENT_TIMEOUT`.
 
 **Cause:** PgBouncer in `transaction` or `statement` pooling mode. TaskSense
-needs **session-mode** connections: each process keeps one connection
-listening for change notifications (live updates), the scheduler holds a
+needs **session-mode** connections: processes keep connections listening for
+notifications (live updates, the background queue), the scheduler holds a
 session advisory lock so a job runs once across all processes, the pool sets
 session parameters (`statement_timeout`, `timezone` …) when it connects, and
 statements are prepared and cached per connection. Transaction pooling hands

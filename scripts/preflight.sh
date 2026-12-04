@@ -261,7 +261,11 @@ for key in DB_STATEMENT_TIMEOUT DB_CONNECT_TIMEOUT DB_CONN_MAX_LIFETIME DB_CONN_
   [ -n "${value}" ] || continue
   is_duration "${value}" || fail "${key}=${value} is not a duration — e.g. 30s, 5m, or a number of milliseconds"
 done
-for key in SWAGGER_ENABLED AUTH_DEMO_LOGIN MIGRATE_ON_START; do
+# SWAGGER_ENABLED, API_DOCS_ENABLED's name until 2.0.0, is read only while the
+# new name is unset — and checked only then.
+BOOL_KEYS="API_DOCS_ENABLED AUTH_DEMO_LOGIN MIGRATE_ON_START"
+[ -n "$(env_value API_DOCS_ENABLED)" ] || BOOL_KEYS="${BOOL_KEYS} SWAGGER_ENABLED"
+for key in ${BOOL_KEYS}; do
   value="$(env_value "${key}")"
   [ -n "${value}" ] || continue
   case "${value}" in
@@ -350,11 +354,26 @@ else
   ok "SESSION_TTL_HOURS=${TTL}"
 fi
 
-SWAGGER="$(env_value SWAGGER_ENABLED)"
-case "${SWAGGER}" in
-  false|FALSE|False|0|f|F) ok "SWAGGER_ENABLED=${SWAGGER} — no API browser" ;;
-  *) advise "the API browser is ON at /api/v1/swagger and publishes the whole API surface — SWAGGER_ENABLED=false unless you are integrating" ;;
+# The API reference at /api-docs (endpoint list, openapi.json, guides). Its
+# switch was SWAGGER_ENABLED until 2.0.0; the application still reads that name
+# while API_DOCS_ENABLED is unset.
+API_DOCS_KEY=API_DOCS_ENABLED
+API_DOCS="$(env_value API_DOCS_ENABLED)"
+if [ -z "${API_DOCS}" ] && [ -n "$(env_value SWAGGER_ENABLED)" ]; then
+  API_DOCS_KEY=SWAGGER_ENABLED
+  API_DOCS="$(env_value SWAGGER_ENABLED)"
+fi
+case "${API_DOCS}" in
+  false|FALSE|False|0|f|F) ok "${API_DOCS_KEY}=${API_DOCS} — the API reference (/api-docs) is not served" ;;
+  *) advise "the API reference is ON at /api-docs and publishes the whole API surface — API_DOCS_ENABLED=false unless you are integrating" ;;
 esac
+if env_has_key SWAGGER_ENABLED; then
+  if [ -n "$(env_value API_DOCS_ENABLED)" ]; then
+    advise "SWAGGER_ENABLED is the old name of API_DOCS_ENABLED and is ignored while API_DOCS_ENABLED is set — delete the line"
+  else
+    advise "SWAGGER_ENABLED is the old name of API_DOCS_ENABLED, still read while API_DOCS_ENABLED is unset — rename the line to API_DOCS_ENABLED"
+  fi
+fi
 
 case "$(env_value METRICS_ENABLED)" in
   true|1)
@@ -691,22 +710,29 @@ if [ "${BUNDLED}" = "1" ]; then
   fi
 fi
 
-# Every process keeps a pool of DB_MAX_CONNS, plus its LISTEN connection and
-# the scheduler's lock — all of it under the server's max_connections.
-PROCS=$((REPLICAS_N + 1))   # the API copies, and the one-shot migrate
-profile_enabled import-worker && PROCS=$((PROCS + 1))
-profile_enabled jira-sync && PROCS=$((PROCS + 1))
+# Every process keeps a pool of DB_MAX_CONNS and connections of its own beside
+# it: an API process up to 7 (live updates: a pool of 3 and its LISTEN
+# connection; the background queue's and the AI agent events' LISTEN
+# connections; the scheduler's lock), the sync and import workers 1 (the
+# scheduler's lock). The one-shot migrate holds 2 while it runs. All of it
+# under the server's max_connections.
+WORKERS=0
+profile_enabled import-worker && WORKERS=$((WORKERS + 1))
+profile_enabled jira-sync && WORKERS=$((WORKERS + 1))
 if is_uint "${DBMAX}"; then
-  BUDGET=$((PROCS * (DBMAX + 3)))
+  BUDGET=$((REPLICAS_N * (DBMAX + 7) + WORKERS * (DBMAX + 1) + 2))
+  HOW="${REPLICAS_N} API process(es) x (DB_MAX_CONNS ${DBMAX} + 7)"
+  [ "${WORKERS}" -gt 0 ] && HOW="${HOW} + ${WORKERS} worker(s) x (DB_MAX_CONNS ${DBMAX} + 1)"
+  HOW="${HOW} + 2 for the migrate step"
   if [ "${BUNDLED}" = "1" ]; then
     PGMAXC="$(env_value POSTGRES_MAX_CONNECTIONS)"; PGMAXC="${PGMAXC:-200}"
     if is_uint "${PGMAXC}" && [ "${BUDGET}" -gt "${PGMAXC}" ]; then
-      advise "${PROCS} processes x (DB_MAX_CONNS ${DBMAX} + 3) = ${BUDGET} connections, more than POSTGRES_MAX_CONNECTIONS=${PGMAXC}"
+      advise "${HOW} = ${BUDGET} connections, more than POSTGRES_MAX_CONNECTIONS=${PGMAXC}"
     else
-      ok "connection budget ${BUDGET} of max_connections ${PGMAXC}: ${PROCS} processes x (DB_MAX_CONNS ${DBMAX} + 3)"
+      ok "connection budget ${BUDGET} of max_connections ${PGMAXC}: ${HOW}"
     fi
   else
-    note "your PostgreSQL's max_connections must allow ${BUDGET}: ${PROCS} processes x (DB_MAX_CONNS ${DBMAX} + 3)"
+    note "your PostgreSQL's max_connections must allow ${BUDGET}: ${HOW}"
   fi
 fi
 

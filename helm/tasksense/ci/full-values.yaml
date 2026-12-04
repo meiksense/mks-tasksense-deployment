@@ -41,7 +41,7 @@ config:
   database:
     maxConns: 25
   sessionTtlHours: 8
-  swaggerEnabled: false
+  apiDocsEnabled: false
   agentDispatcher: off
   egressAllowlist: [gitlab.corp.internal, llm-gateway.corp.internal]
   corsAllowedOrigins: https://tasksense-legacy.corp.internal

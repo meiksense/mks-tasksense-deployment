@@ -330,6 +330,19 @@ booleans pass through as "true"/"false" here and onOff below maps them back.
 {{- if kindIs "bool" . -}}{{- ternary "on" "off" . -}}{{- else -}}{{- toString . | lower -}}{{- end -}}
 {{- end -}}
 
+{{/*
+API_DOCS_ENABLED, "true" or "false": config.apiDocsEnabled, else — values
+written for an earlier chart — config.swaggerEnabled, its name until 2.0.0;
+neither: false. values.yaml leaves apiDocsEnabled unset (null) so an old key
+is still seen and the new one wins when both are set.
+*/}}
+{{- define "tasksense.apiDocsEnabled" -}}
+{{- $c := .Values.config -}}
+{{- $on := $c.apiDocsEnabled -}}
+{{- if and (kindIs "invalid" $on) (hasKey $c "swaggerEnabled") -}}{{- $on = $c.swaggerEnabled -}}{{- end -}}
+{{- ternary "true" "false" (eq (toString $on) "true") -}}
+{{- end -}}
+
 {{/* A list, or a comma-separated string, as a CSV string. */}}
 {{- define "tasksense.csv" -}}
 {{- if kindIs "slice" . -}}
@@ -514,7 +527,7 @@ REDIS_*) is left out rather than rendered empty.
 {{- $_ := set $d "DB_STATEMENT_TIMEOUT" (include "tasksense.str" ($db.statementTimeout | default "30s")) -}}
 {{- $_ := set $d "DB_CONNECT_TIMEOUT" (include "tasksense.str" ($db.connectTimeout | default "30s")) -}}
 {{- $_ := set $d "SESSION_TTL_HOURS" (include "tasksense.str" $c.sessionTtlHours) -}}
-{{- $_ := set $d "SWAGGER_ENABLED" (ternary "true" "false" (eq (toString $c.swaggerEnabled) "true")) -}}
+{{- $_ := set $d "API_DOCS_ENABLED" (include "tasksense.apiDocsEnabled" .) -}}
 {{- $_ := set $d "OWNER_EMAILS" (include "tasksense.csv" $c.ownerEmails) -}}
 {{- $_ := set $d "AGENT_DISPATCHER" (include "tasksense.onOff" $c.agentDispatcher) -}}
 {{- $_ := set $d "EGRESS_ALLOWLIST" (include "tasksense.csv" $c.egressAllowlist) -}}

@@ -25,6 +25,20 @@ Two different things, do not confuse them:
 | **`scripts/backup.sh`** | Database dump + attachments + configuration, in one archive | **Disaster recovery.** Rebuilds an installation from nothing |
 | Admin → Backup & export | The application's nightly per-workspace archive of the workspace's content (`BACKUP_DIR`, the newest 14 kept) | Undoing a mistake, exporting content, moving one workspace ([restoring it](#restoring-a-workspace-from-its-archive)). It deliberately excludes credentials, token hashes and attachments, so it cannot rebuild an installation |
 
+**When the nightly archive is written, and by whom.** Once a day per
+workspace, starting within the hour that begins at `BACKUP_HOUR` (UTC; `0` by
+default, so between 00:00 and 01:00 UTC), never when a process starts. A
+night that was missed is made up the next night. One process writes it at a
+time: a process whose `WORKER_ROLE` is not `api` (`all`, `worker`, `sync` or
+`automation`) when one is running, otherwise an `api` process, so an
+installation that runs only `api` processes still gets its archives. Every
+process must see the same `BACKUP_DIR`. The archive reads the database gently
+(`BACKUP_PAUSE_MS`). It holds the whole workspace, including the structure of
+spaces the administrator is not allowed to browse. `GET
+/api/v1/export/workspace.ndjson` writes the same archive on demand; the JSON
+export in Admin → Backup & export holds only what the downloading account may
+see. See [17-ENVIRONMENT](17-ENVIRONMENT.md).
+
 ### Restoring a workspace from its archive
 
 Admin → Backup & export → **Restore** takes one of those archives (a nightly

@@ -738,7 +738,7 @@ variable, with its 2.0 meaning: [17-ENVIRONMENT](17-ENVIRONMENT.md).
 `STORAGE_LOCAL_ROOT`, `STORAGE_MAX_FILE_MB`, `STORAGE_MAX_VIDEO_FILE_MB`,
 `STORAGE_UPLOAD_CEILING_MB`, `BACKUP_DIR`, `STATE_TASK_LIMIT`,
 `STATE_NOTIFICATION_LIMIT`, `TASKS_MAX_UNPAGED`, `EXPORT_JSON_MAX_ROWS`,
-`REPORTS_MAX_TASKS`, `SWAGGER_ENABLED`,
+`REPORTS_MAX_TASKS`,
 `EGRESS_ALLOWLIST`, `LOG_FORMAT`, `LOG_LEVEL`, `METRICS_ENABLED`,
 `METRICS_TOKEN`, `SLACK_WEBHOOK_URL`, `AGENT_DISPATCHER`, `AGENT_EXECUTOR`
 (always `off`), `AGENT_MODEL`, `AGENT_TICK_MS`, `AGENT_MAX_CONCURRENT`,
@@ -768,6 +768,7 @@ or `rediss://` URL.
 | --- | --- |
 | `MONGODB_URI` | `DATABASE_URL` — a `postgres://` URL. `MONGODB_URI` and `MONGODB_DB` stay only as the **import source** of the upgrade, read by `tasksense-mongo-import`. |
 | `NODE_ENV` | `APP_ENV` (`production`); `NODE_ENV` is still accepted as a fallback. |
+| `SWAGGER_ENABLED` | `API_DOCS_ENABLED` — the API reference at `/api-docs`; 1.x's API browser at `/api/v1/swagger` is not served. The conversion renames the line and keeps its value. Helm: `config.swaggerEnabled` is `config.apiDocsEnabled`; the old key is honoured while the new one is unset, and the install notes ask you to rename it. |
 | `MIGRATE_ON_BOOT` (`auto` / `manual`) | `MIGRATE_ON_START` (`true` / `false`, default `false`). Compose and Helm keep it `false`: a migrate step runs first. |
 | `NODE_EXTRA_CA_CERTS` | `SSL_CERT_DIR=/certs`: every PEM under `/certs` is trusted in addition to the system roots. Compose sets it; Helm sets it when certificates are mounted. PostgreSQL's CA goes in `DATABASE_URL` (`sslrootcert=/certs/<ca>.pem`). |
 | `APP_HEAP_MB`, `WORKER_HEAP_MB`, `SYNC_HEAP_MB` (Compose), `heapMb` (Helm) | Still read; they now set `GOMEMLIMIT`, the Go runtime's soft memory limit in MiB, instead of `NODE_OPTIONS`. Keep them at about 75–80 % of the memory limit. |

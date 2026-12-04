@@ -186,7 +186,7 @@ The template already carries the values we recommend for production — keep the
 
 ```dotenv
 SESSION_TTL_HOURS=12            # one working day; without the line the application uses 30 days
-SWAGGER_ENABLED=false
+API_DOCS_ENABLED=false          # the API reference at /api-docs; on while somebody builds an integration
 AGENT_EXECUTOR=off              # the only supported value
 AGENT_DISPATCHER=off            # until an AI pilot is approved
 LICENSE_KEY=tsl_...             # from us
@@ -494,7 +494,7 @@ Before handing it to users — the full list, with the reasoning, is in
 - `compose/.env` mode `600`, owned by the service account, in no repository.
 - `BIND_ADDRESS=127.0.0.1` unless the proxy is another host (then that
   interface, and a firewall rule allowing only the proxy).
-- `SWAGGER_ENABLED=false`, `SESSION_TTL_HOURS=12`, `AGENT_EXECUTOR=off`,
+- `API_DOCS_ENABLED=false`, `SESSION_TTL_HOURS=12`, `AGENT_EXECUTOR=off`,
   `OWNER_EMAILS` empty.
 - Every directory on `ldaps://` with your CA pasted.
 - Your own PostgreSQL over TLS with `sslmode=verify-full`.
@@ -613,9 +613,10 @@ It needs:
   sync worker, PostgreSQL (`POSTGRES_MEMORY_LIMIT`) and the load balancer
   (`LB_MEMORY_LIMIT`).
 - **Database connections** for every process: each holds up to
-  `DB_MAX_CONNS` (20) plus a few of its own. The bundled PostgreSQL allows
-  `POSTGRES_MAX_CONNECTIONS` (200) — enough for about eight processes; beyond
-  that raise it or lower `DB_MAX_CONNS`
+  `DB_MAX_CONNS` (20) plus up to 7 of its own in an API process, 1 in a
+  worker. The bundled PostgreSQL allows `POSTGRES_MAX_CONNECTIONS` (200) —
+  enough for six API processes beside the sync worker; beyond that raise it or
+  lower `DB_MAX_CONNS`
   ([16 › The connection budget](16-EXTERNAL-DATABASES.md#the-connection-budget)).
 
 In `compose/.env`:

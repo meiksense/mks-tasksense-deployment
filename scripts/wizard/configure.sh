@@ -91,6 +91,13 @@ load_current() {
     case "${key}" in *[!A-Z0-9_]*|"") continue ;; esac
     cfg_set "${key}" "${line#*=}"
   done < "${from}"
+  # 1.x's SWAGGER_ENABLED is API_DOCS_ENABLED now. Its value
+  # carries over unless the new name already holds one (then the old line is
+  # ignored by the application anyway), and the old line is not written back.
+  if cfg_has SWAGGER_ENABLED; then
+    [ -n "$(cfg_get API_DOCS_ENABLED)" ] || cfg_set API_DOCS_ENABLED "$(cfg_get SWAGGER_ENABLED)"
+    unset 'ANSWER[SWAGGER_ENABLED]'
+  fi
 }
 
 # COMPOSE_PROFILES holds independent answers — which database, whether a
@@ -554,13 +561,13 @@ section_operations() {
   fi
 
   printf '\n'
-  ui_text "The interactive API browser (Swagger, at /api/v1/swagger) publishes the complete API surface. The application serves it unless told not to; for production, leave it off and turn it on while somebody is building an integration."
-  if ui_yesno "Serve the API browser?" "$([ "$(cfg_get SWAGGER_ENABLED)" = "true" ] && echo y || echo n)"; then
-    cfg_set SWAGGER_ENABLED true
-    warn "the API browser is on — SWAGGER_ENABLED=false in .env turns it off again"
+  ui_text "The API reference at /api-docs (the endpoint list, openapi.json and the integration guides) publishes the complete API surface. The application serves it unless told not to; for production, leave it off and turn it on while somebody is building an integration."
+  if ui_yesno "Serve the API reference?" "$([ "$(cfg_get API_DOCS_ENABLED)" = "true" ] && echo y || echo n)"; then
+    cfg_set API_DOCS_ENABLED true
+    warn "the API reference is on — API_DOCS_ENABLED=false in .env turns it off again"
   else
-    cfg_set SWAGGER_ENABLED false
-    ok "SWAGGER_ENABLED=false"
+    cfg_set API_DOCS_ENABLED false
+    ok "API_DOCS_ENABLED=false"
   fi
 
   printf '\n'
@@ -650,7 +657,7 @@ configure_summary() {
   ui_summary_add "Import worker" "$(profile_on import-worker && echo "on (WORKER_ROLE=api)" || echo "off")"
   ui_summary_add "Sync worker" "$(profile_on jira-sync && echo "on (JIRA_SYNC_RUNNER=external)" || echo "off — the API runs the Jira sync")"
   ui_summary_add "AI features" "$([ "$(cfg_get AGENT_DISPATCHER)" = "on" ] && echo "on (command execution off)" || echo "off")"
-  ui_summary_add "API browser" "$([ "$(cfg_get SWAGGER_ENABLED)" = "true" ] && echo "on" || echo "off")"
+  ui_summary_add "API reference" "$([ "$(cfg_get API_DOCS_ENABLED)" = "true" ] && echo "on" || echo "off")"
   ui_summary_add "Licence" "$([ -n "$(cfg_get LICENSE_KEY)" ] && echo "supplied" || echo "free tier")"
   ui_summary_add "Resources" "app $(cfg_get APP_CPU_LIMIT)/$(cfg_get APP_MEMORY_LIMIT)$(profile_on bundled-postgres && printf ' · postgres %s/%s' "$(cfg_get POSTGRES_CPU_LIMIT)" "$(cfg_get POSTGRES_MEMORY_LIMIT)")"
   ui_summary_show "What will be written"
@@ -684,7 +691,7 @@ configure_edit() {
       "Mail|SMTP relay" \
       "Uploads|upload limit" \
       "AI features|the agent scheduler" \
-      "Operations|logs, metrics, API browser, egress" \
+      "Operations|logs, metrics, API reference, egress" \
       "Resource limits|CPU, memory, GOMEMLIMIT" \
       "Save and finish|write the changes" \
       "Cancel|leave .env untouched"

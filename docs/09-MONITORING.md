@@ -154,8 +154,9 @@ ORDER BY 1, 2;
 ```
 
 Expected: a handful of rows per process — mostly `idle` connections kept in
-the pool, one long-lived connection per process listening for change
-notifications, and a few `active` ones under load. The total is what the
+the pool, long-lived connections listening for notifications (up to three per
+API process, one per automation worker) and the scheduler's lock, and a few
+`active` ones under load. The total is what the
 connection budget in
 [16-EXTERNAL-DATABASES](16-EXTERNAL-DATABASES.md#the-connection-budget) plans
 for. `pg_stat_statements`, if your DBAs enable it, shows which statements take

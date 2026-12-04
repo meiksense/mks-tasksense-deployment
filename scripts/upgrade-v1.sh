@@ -66,6 +66,8 @@ env_set "${V2_ENV}" COMPOSE_PROFILES "${PROFILES_V2}"
 env_set "${V2_ENV}" TASKSENSE_VERSION "${TARGET}"
 CUSTOM_IMAGE="$(env_value TASKSENSE_IMAGE)"
 if [ "${CUSTOM_IMAGE}" = "${V1_DEFAULT_IMAGE}" ]; then env_set "${V2_ENV}" TASKSENSE_IMAGE ""; CUSTOM_IMAGE=""; fi
+# 1.x's switch for its API browser is 2.0's for the API reference at /api-docs.
+env_rename "${V2_ENV}" SWAGGER_ENABLED API_DOCS_ENABLED
 {
   printf '\n# ── Converted from %s on %s (scripts/upgrade.sh --from-v1) ──\n' "${CURRENT}" "${STAMP}"
   printf '# The 1.x original: %s. MONGO_* / MONGODB_* stay for the import from\n' "${V1_ENV_COPY}"

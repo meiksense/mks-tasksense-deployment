@@ -145,8 +145,8 @@ config:
   refused. Beyond it, talk to us (info@yurdtech.az).
 - **Shared files.** Several pods need a `ReadWriteMany` data volume, or
   attachments in an object store.
-- **The connection budget.** Every pod opens up to `DB_MAX_CONNS` connections
-  plus up to three of its own: 20 pods at the default are 460 connections, and
+- **The connection budget.** Every API pod opens up to `DB_MAX_CONNS` connections
+  plus up to 7 of its own: 20 pods at the default are 540 connections, and
   the workers and Jobs come on top. Size PostgreSQL's `max_connections` for
   `maxReplicas`, or lower `config.database.maxConns`
   ([16-EXTERNAL-DATABASES › The connection budget](16-EXTERNAL-DATABASES.md#the-connection-budget)).
@@ -236,10 +236,10 @@ APP_REPLICAS=3
 | `lb` | `tasksense-lb` | Caddy on `BIND_ADDRESS:HTTP_PORT`: round robin over the `app` containers found through Docker's DNS, health checks on `/api/v1/health/ready` (active) and on refused connections (passive), streams flushed immediately, `X-Forwarded-For` appended to. No TLS — the host's reverse proxy still terminates it, pointed at the same `127.0.0.1:HTTP_PORT` as before |
 
 No Redis is needed. Every replica opens its own database pool: with the
-bundled PostgreSQL, `APP_REPLICAS × (DB_MAX_CONNS + 3)` plus the workers must
-stay under `POSTGRES_MAX_CONNECTIONS` (200) — 3 replicas at the default use
-about 70. For many replicas raise `POSTGRES_MAX_CONNECTIONS`, or lower
-`DB_MAX_CONNS`.
+bundled PostgreSQL, `APP_REPLICAS × (DB_MAX_CONNS + 7)` plus the workers
+(`DB_MAX_CONNS + 1` each) must stay under `POSTGRES_MAX_CONNECTIONS` (200) — 3
+replicas at the default use up to 81. For many replicas raise
+`POSTGRES_MAX_CONNECTIONS`, or lower `DB_MAX_CONNS`.
 
 All replicas run on one host, so this buys headroom on a large host and
 survives one process crashing — not the loss of the host. The override uses
@@ -293,7 +293,9 @@ the `replicas` profile. The application accepts 0 to 5.
 1. **Memory for PostgreSQL** (`POSTGRES_MEMORY_LIMIT` with
    `POSTGRES_SHARED_BUFFERS`, or your DBA's sizing). PostgreSQL wants its hot
    tables and indexes in memory; starved, every query becomes disk I/O. If
-   requests feel slow before the API's CPU is busy, this is why.
+   requests feel slow before the API's CPU is busy, this is why. How much, by
+   data size:
+   [16-EXTERNAL-DATABASES › Sizing PostgreSQL memory](16-EXTERNAL-DATABASES.md#sizing-postgresql-memory).
 2. **The database host.** Your own PostgreSQL, on its own hosts with a
    standby, removes the memory contention between application and database
    and adds availability — [16-EXTERNAL-DATABASES](16-EXTERNAL-DATABASES.md).

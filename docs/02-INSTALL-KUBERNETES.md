@@ -179,7 +179,7 @@ ingress:
 ```
 
 `ingress.hosts` defaults to the host of `appUrl`. Everything else has a working
-default chosen for production: 12-hour sessions, Swagger off, JSON logs, task
+default chosen for production: 12-hour sessions, the API reference off, JSON logs, task
 execution off. Add what applies to you:
 
 ```yaml
@@ -220,9 +220,10 @@ podDisruptionBudget:
   enabled: true
 ```
 
-Each process opens up to `maxConns` + 3 connections: three API pods and the
-sync worker can hold up to 92, already close to PostgreSQL's default
-`max_connections` of 100 — size it for the processes you run, or lower
+An API pod opens up to `maxConns` + 7 connections, the sync worker up to
+`maxConns` + 1: three API pods and the sync worker can hold up to 102, already
+more than PostgreSQL's default `max_connections` of 100 — size it for the
+processes you run, or lower
 `maxConns` ([16 › The connection budget](16-EXTERNAL-DATABASES.md#the-connection-budget)).
 [15-SCALING-AND-HA](15-SCALING-AND-HA.md) covers autoscaling, spreading the
 pods over nodes and rolling updates.
@@ -733,7 +734,7 @@ printed.
 | `permission denied to create extension "…"` in the migration log | The account may not `CREATE EXTENSION` | A DBA creates `citext`, `pg_trgm`, `fuzzystrmatch` first ([16](16-EXTERNAL-DATABASES.md#what-tasksense-needs-from-the-database)) |
 | `/api/v1/health` answers 503; the log says the schema migration is dirty | A migration failed half-way | Read the migrate log, fix the cause, then `tasksense-migrate force <version>` — [10-TROUBLESHOOTING](10-TROUBLESHOOTING.md) |
 | Live updates stop, scheduled jobs misbehave, `prepared statement … already exists` | PgBouncer in `transaction` or `statement` mode | Connect directly or through PgBouncer in `session` mode ([16](16-EXTERNAL-DATABASES.md#connection-pooling-and-pgbouncer)) |
-| `sorry, too many clients already` | Processes × (`config.database.maxConns` + 3) above `max_connections` | Lower `maxConns` or raise `max_connections` ([16](16-EXTERNAL-DATABASES.md#the-connection-budget)) |
+| `sorry, too many clients already` | API pods × (`config.database.maxConns` + 7), plus the workers, above `max_connections` | Lower `maxConns` or raise `max_connections` ([16](16-EXTERNAL-DATABASES.md#the-connection-budget)) |
 | Pod `CrashLoopBackOff` on a fresh database | The migration hook never ran — the manifests were applied without Helm hooks (`helm template \| kubectl apply`, a GitOps tool that drops hooks) | Install with `helm`, let your GitOps tool run the hook (Argo CD maps it to PreSync), or set `migrations.enabled=false` so the API migrates at start (`MIGRATE_ON_START=true`) |
 | `ImagePullBackOff` | Pull secret missing / wrong server | `kubectl -n tasksense get secret ghcr`; with a mirror, `imagePullSecrets` and `global.imageRegistry` |
 | A large upload fails at once with 413 | The ingress rejects the body | Check `kubectl get ingress tasksense-upload -o yaml` exists and its controller honours the annotations; `ingress.uploadMaxBody` |
@@ -794,7 +795,7 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | `automationWorker.heapMb` | see `values.yaml` | Automation worker `GOMEMLIMIT` |
 | `automationWorker.port` | `3200` | `AUTOMATION_WORKER_PORT`: `/live`, `/ready` |
 | `config.sessionTtlHours` | `12` | `SESSION_TTL_HOURS` (app default 720; 0 = never) |
-| `config.swaggerEnabled` | `false` | `SWAGGER_ENABLED` |
+| `config.apiDocsEnabled` | unset: renders `false` | `API_DOCS_ENABLED` — the API reference at `/api-docs`. 1.x called it `config.swaggerEnabled`, which is still honoured while this is unset (the install notes ask you to rename it) |
 | `config.ownerEmails` | `""` | `OWNER_EMAILS` — keep empty |
 | `config.agentDispatcher` | `"off"` | `AGENT_DISPATCHER` |
 | — | — | `AGENT_EXECUTOR` is always `off`; setting `config.agentExecutor` fails |

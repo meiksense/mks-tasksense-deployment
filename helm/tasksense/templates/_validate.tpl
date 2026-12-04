@@ -75,7 +75,7 @@ reports the real problem rather than a nil-pointer error further down.
 {{- fail (printf "replicaCount must be 0 or more (got %v; 0 stops the API)" (toString $v.replicaCount)) -}}
 {{- end -}}
 {{- if gt $replicas 20 -}}
-{{- fail (printf "replicaCount=%d is above the supported maximum of 20 API pods. Twenty is what the PostgreSQL connection budget (20 x (config.database.maxConns + 3)) and the planned load test are sized for; beyond it, talk to us (info@yurdtech.az). docs/15-SCALING-AND-HA.md" $replicas) -}}
+{{- fail (printf "replicaCount=%d is above the supported maximum of 20 API pods. Twenty is what the PostgreSQL connection budget (20 API pods x (config.database.maxConns + 7), plus the workers) and the planned load test are sized for; beyond it, talk to us (info@yurdtech.az). docs/15-SCALING-AND-HA.md" $replicas) -}}
 {{- end -}}
 {{- if $hpa -}}
 {{- $min := int (index $as "minReplicas" | default 0) -}}

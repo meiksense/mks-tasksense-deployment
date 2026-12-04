@@ -73,7 +73,7 @@ your DBA from [the PostgreSQL section](#postgresql).
    `APP_MEMORY_LIMIT`: `APP_REPLICAS × APP_MEMORY_LIMIT`, plus the workers, the
    load balancer and the bundled PostgreSQL, must fit the host.
 4. **Every process needs database connections.** Each one opens a pool of up
-   to `DB_MAX_CONNS` (20) plus a few connections of its own. More processes
+   to `DB_MAX_CONNS` (20) plus up to 7 connections of its own. More processes
    means a larger connection budget on PostgreSQL —
    [16-EXTERNAL-DATABASES › The connection budget](16-EXTERNAL-DATABASES.md#the-connection-budget).
 
@@ -99,14 +99,21 @@ The settings that matter, on a server of your own:
 | `random_page_cost` | `1.1` on SSD |
 | `max_connections` | at least the connection budget below, plus what your DBAs reserve |
 
+Measured sizes by number of tasks, with `work_mem`, `maintenance_work_mem`,
+huge pages and the query that sizes your own data:
+[16-EXTERNAL-DATABASES › Sizing PostgreSQL memory](16-EXTERNAL-DATABASES.md#sizing-postgresql-memory).
+
 **Connections.** Every TaskSense process — each API process, the sync,
-automation and import workers, and while they run the migration and backup
-Jobs — opens a pool of up to `DB_MAX_CONNS` (default 20) and keeps up to three
-more connections of its own (live updates and the scheduler's lock). The sum
-must fit under `max_connections`:
+automation and import workers — opens a pool of up to `DB_MAX_CONNS` (default
+20) and keeps connections of its own beside it: up to 7 in an API process (live
+updates, its listeners and the scheduler's lock), 2 in the automation worker,
+1 in the sync and import workers. The migration and backup Jobs add a few
+while they run. The sum must fit under `max_connections`:
 
 ```
-connections = processes at most × (DB_MAX_CONNS + 3)
+connections = API processes at most × (DB_MAX_CONNS + 7)
+            + automation workers × (DB_MAX_CONNS + 2)
+            + sync and import workers × (DB_MAX_CONNS + 1)
 ```
 
 "Processes at most" counts `autoscaling.maxReplicas`, not today's replica

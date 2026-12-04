@@ -69,7 +69,7 @@ OIDC_CLIENT_SECRET=s3cr{e}t=with,braces=and.equals
 STORAGE_MAX_FILE_MB=25
 AGENT_EXECUTOR=off
 AGENT_DISPATCHER=off
-SWAGGER_ENABLED=false
+API_DOCS_ENABLED=false
 LOG_FORMAT=json
 LOG_LEVEL=info
 APP_HEAP_MB=1536
@@ -173,6 +173,23 @@ check "hand-added setting is kept" "45m" \
   "$(value_of "${WORK}/rendered-extra.env" DB_CONN_MAX_LIFETIME)"
 check "and it is labelled as not being from the example" "1" \
   "$(grep -c 'Settings added on this host' "${WORK}/rendered-extra.env")"
+
+# ── 3b. A renamed setting carries over under its new name ────────────────────
+# A .env from 2.0.0 or 1.x says SWAGGER_ENABLED, API_DOCS_ENABLED's name until
+# 2.0.0. Reconfiguring keeps its value under the new name and drops the old
+# line — and the new name, where the file already has a value, wins.
+
+grep -v '^API_DOCS_ENABLED=' "${WORK}/answers.env" > "${WORK}/answers-old-name.env"
+printf 'SWAGGER_ENABLED=true\n' >> "${WORK}/answers-old-name.env"
+render "${WORK}/answers-old-name.env" "${WORK}/rendered-old-name.env"
+check "SWAGGER_ENABLED's value lands on API_DOCS_ENABLED" "true" "$(value_of "${WORK}/rendered-old-name.env" API_DOCS_ENABLED)"
+check "and the old name is not written back" "0" "$(grep -c '^SWAGGER_ENABLED=' "${WORK}/rendered-old-name.env" || true)"
+check "still the example's key set" "$(keys_of "${EXAMPLE}")" "$(keys_of "${WORK}/rendered-old-name.env")"
+cp "${WORK}/answers.env" "${WORK}/answers-both-names.env"
+printf 'SWAGGER_ENABLED=true\n' >> "${WORK}/answers-both-names.env"
+render "${WORK}/answers-both-names.env" "${WORK}/rendered-both-names.env"
+check "beside the new name, the old one changes nothing" "false" "$(value_of "${WORK}/rendered-both-names.env" API_DOCS_ENABLED)"
+check "and is dropped too" "0" "$(grep -c '^SWAGGER_ENABLED=' "${WORK}/rendered-both-names.env" || true)"
 
 # ── 4. Rendering is idempotent ───────────────────────────────────────────────
 # Reconfiguring twice must not accumulate anything. `./tasksense` → Configure is

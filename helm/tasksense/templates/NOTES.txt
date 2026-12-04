@@ -18,7 +18,7 @@ TaskSense {{ include "tasksense.appVersion" . }} — chart {{ .Chart.Version }},
   automation   {{ if $aw.enabled }}on — {{ $automation }}, {{ int $aw.replicas }} replica{{ if ne (int $aw.replicas) 1 }}s{{ end }}, heap {{ $aw.heapMb }} MB (AUTOMATION_RUNNER=external){{ else }}in the API process (AUTOMATION_RUNNER=inline; automationWorker.enabled=true for its own pod){{ end }}
   migrations   {{ if $v.migrations.enabled }}pre-install/pre-upgrade Job, MIGRATE_ON_BOOT=manual{{ else }}at boot (MIGRATE_ON_BOOT=auto){{ end }}
   backups      {{ if $v.backup.enabled }}nightly "{{ $v.backup.schedule }}"{{ if $v.backup.suspend }} (suspended){{ end }} -> PVC {{ include "tasksense.backupClaimName" . }}, kept {{ $v.backup.retentionDays }} days{{ if and $v.migrations.enabled $v.migrations.backupBeforeUpgrade }}; dump before every upgrade{{ end }}{{ else }}off{{ end }}
-  security     {{ if include "tasksense.isOpenShift" . }}OpenShift posture (uid/fsGroup from the SCC){{ else }}Kubernetes posture (runAsUser {{ $v.podSecurityContext.runAsUser | default 1001 }}){{ end }}; AGENT_EXECUTOR=off; sessions {{ $v.config.sessionTtlHours }}h; Swagger {{ ternary "on" "off" (eq (toString $v.config.swaggerEnabled) "true") }}
+  security     {{ if include "tasksense.isOpenShift" . }}OpenShift posture (uid/fsGroup from the SCC){{ else }}Kubernetes posture (runAsUser {{ $v.podSecurityContext.runAsUser | default 1001 }}){{ end }}; AGENT_EXECUTOR=off; sessions {{ $v.config.sessionTtlHours }}h; API reference (/api-docs) {{ ternary "on" "off" (eq (include "tasksense.apiDocsEnabled" .) "true") }}
 
 1. Watch it come up:
 
@@ -156,9 +156,15 @@ networkPolicy is off. The application makes outbound requests to URLs an
   administrator configures (webhooks, importers, model endpoints); the policy
   bounds them at the network layer. Worth turning on — see values.yaml.
 {{- end }}
-{{- if eq (toString $v.config.swaggerEnabled) "true" }}
+{{- if eq (include "tasksense.apiDocsEnabled" .) "true" }}
 
-NOTE: the Swagger UI is on (/api/v1/swagger). Production installs usually turn it off: config.swaggerEnabled=false.
+NOTE: the API reference is on (/api-docs: the endpoint list, openapi.json and
+  the guides). Production installs usually turn it off: config.apiDocsEnabled=false.
+{{- end }}
+{{- if hasKey $v.config "swaggerEnabled" }}
+
+NOTE: config.swaggerEnabled (1.x) is config.apiDocsEnabled now; it is
+  {{ if kindIs "invalid" $v.config.apiDocsEnabled }}still honoured while config.apiDocsEnabled is unset{{ else }}ignored, because config.apiDocsEnabled is set{{ end }}. Rename it in your values file.
 {{- end }}
 {{- if eq (include "tasksense.str" $v.config.sessionTtlHours) "0" }}
 

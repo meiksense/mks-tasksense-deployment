@@ -13,7 +13,7 @@
 # Without existingSecret, three values have no default and the chart refuses to
 # render without them: appUrl, databaseUrl, storageSecret. firstAdminEmail is
 # needed on the first install. Everything else has a working default, chosen
-# for production: short sessions, no Swagger UI, no task execution.
+# for production: short sessions, no public API reference, no task execution.
 #
 # Every value maps to one environment variable of the application;
 # docs/17-ENVIRONMENT.md describes each one, docs/02-INSTALL-KUBERNETES.md has
@@ -68,8 +68,8 @@ appUrl: ""
 # the URL; a private CA goes in certs.* below:
 #   postgres://tasksense:PASS@pg.db.svc:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem
 # Percent-encode / : @ ? # [ ] % in the password; a hex password avoids the
-# question. Directly or through PgBouncer in SESSION mode: every process keeps
-# a LISTEN connection and the scheduler a session advisory lock, so
+# question. Directly or through PgBouncer in SESSION mode: processes keep
+# LISTEN connections and the scheduler a session advisory lock, so
 # transaction pooling is not supported. docs/16-EXTERNAL-DATABASES.md
 databaseUrl: ""
 
@@ -349,8 +349,11 @@ redis:
 
 config:
   # PostgreSQL connection pool, per process (every API pod and every worker
-  # opens its own), plus one LISTEN connection and the scheduler's lock.
-  # Budget: processes x (maxConns + 3) under max_connections. docs/11-SIZING.md
+  # opens its own). Beside it an API pod holds up to 7 connections of its own
+  # (live updates, LISTEN connections, the scheduler's lock), the automation
+  # worker 2, the sync and import workers 1. Budget: API pods x (maxConns + 7)
+  # + automation workers x (maxConns + 2) + sync and import workers x
+  # (maxConns + 1) under max_connections. docs/16-EXTERNAL-DATABASES.md
   database:
     maxConns: 20                 # DB_MAX_CONNS
     minConns: 2                  # DB_MIN_CONNS
@@ -360,9 +363,12 @@ config:
   # SESSION_TTL_HOURS — sign-in lifetime; 0 = never expires. App default 720
   # (30 days). (recommended: 12 — a working day)
   sessionTtlHours: 12
-  # SWAGGER_ENABLED — the interactive API reference at /api/v1/swagger. App default
-  # on. (recommended: false — integrators can use the OpenAPI file from the release)
-  swaggerEnabled: false
+  # API_DOCS_ENABLED — the API reference at /api-docs: the endpoint list,
+  # openapi.json and the integration guides. Unset (null) renders false. App
+  # default on. (recommended: false — integrators can use the OpenAPI file from
+  # the release). 1.x called it swaggerEnabled, which values written
+  # for the 1.x chart may still set: it is honoured while this is unset.
+  apiDocsEnabled: null
   # OWNER_EMAILS — addresses always granted the admin role. Keep empty; admins
   # are managed in the application.
   ownerEmails: ""

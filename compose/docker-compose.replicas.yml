@@ -66,9 +66,11 @@ services:
       # 1 every client would look like lb, and all anonymous traffic would
       # share one rate-limit bucket. Add one per proxy in front of the host's.
       TRUST_PROXY: ${TRUST_PROXY:-2}
-      # Per copy, plus a LISTEN connection and the scheduler's lock: keep
-      # APP_REPLICAS x (DB_MAX_CONNS + 3) under PostgreSQL's max_connections
-      # (POSTGRES_MAX_CONNECTIONS with the bundled one).
+      # Per copy, plus up to 7 connections of its own (live updates, LISTEN
+      # connections, the scheduler's lock): keep APP_REPLICAS x
+      # (DB_MAX_CONNS + 7), and DB_MAX_CONNS + 1 for each worker, under
+      # PostgreSQL's max_connections (POSTGRES_MAX_CONNECTIONS with the
+      # bundled one).
       DB_MAX_CONNS: ${DB_MAX_CONNS:-20}
     depends_on: *redis-ready
 

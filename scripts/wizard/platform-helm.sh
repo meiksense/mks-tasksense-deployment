@@ -16,10 +16,10 @@
 #
 # Only what differs from the chart defaults goes into the file, so what you
 # review is what is different about your cluster rather than a copy of
-# values.yaml. The chart's defaults are already the recommended ones (12h sessions, no
-# Swagger, no task execution); the questions below are the ones with no right
-# default. The keys are chart 2.0's (helm/tasksense/values.yaml): databaseUrl,
-# not 1.x's mongodbUri.
+# values.yaml. The chart's defaults are already the recommended ones (12h
+# sessions, no public API reference, no task execution); the questions below
+# are the ones with no right default. The keys are chart 2.0's
+# (helm/tasksense/values.yaml): databaseUrl, not 1.x's mongodbUri.
 #
 # Upgrading a 1.x release is not this: it keeps the release and its values,
 # with upgrade.fromV1 — docs/08-UPGRADE.md.
@@ -166,9 +166,9 @@ ui_ask "Session lifetime (hours)" "12" \
 SESSION_TTL="${UI_VALUE}"
 [ "${SESSION_TTL}" = "0" ] && warn "sessions will never expire — a stolen session stays valid forever"
 
-SWAGGER=false
-if ui_yesno "Serve the interactive API reference (Swagger UI at /api/v1/swagger)?" n; then
-  SWAGGER=true
+API_DOCS=false
+if ui_yesno "Serve the API reference (/api-docs: the endpoint list, openapi.json and the guides)?" n; then
+  API_DOCS=true
 fi
 
 # ── 4. internal CA ───────────────────────────────────────────────────────────
@@ -310,7 +310,7 @@ ui_menu "Install the chart from" \
 
   printf 'config:\n'
   printf '  sessionTtlHours: %s\n' "${SESSION_TTL}"
-  printf '  swaggerEnabled: %s\n\n' "${SWAGGER}"
+  printf '  apiDocsEnabled: %s\n\n' "${API_DOCS}"
 
   if [ -n "${CA_FILE}" ]; then
     printf 'certs:\n'

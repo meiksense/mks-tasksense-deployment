@@ -149,8 +149,9 @@ spec:
               Every connection in the pool (DB_MAX_CONNS per process) was busy
               for longer than a request may wait. Look for slow statements on
               the database side (pg_stat_activity) before raising the pool size
-              — and mind the connection budget: processes × (DB_MAX_CONNS + 3)
-              must stay under max_connections (docs/16-EXTERNAL-DATABASES.md).
+              — and mind the connection budget: API processes × (DB_MAX_CONNS + 7),
+              plus the workers, must stay under max_connections
+              (docs/16-EXTERNAL-DATABASES.md).
 
         - alert: TaskSensePgPoolSaturated
           expr: >-

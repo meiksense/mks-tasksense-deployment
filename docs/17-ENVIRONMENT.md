@@ -17,8 +17,8 @@ map from a 1.x configuration is at the end: [Settings from 1.x](#settings-from-1
   Secret named by `existingSecret`. The full mapping is the
   [values reference](02-INSTALL-KUBERNETES.md#values-reference).
   **The chart's defaults are already the recommended values** where they
-  differ from the application's: `sessionTtlHours: 12`, `swaggerEnabled:
-  false`; `AGENT_EXECUTOR` is always rendered `off`.
+  differ from the application's: `sessionTtlHours: 12`, `apiDocsEnabled`
+  rendered `false`; `AGENT_EXECUTOR` is always rendered `off`.
 
 The application validates the whole environment at startup and refuses to run
 on an invalid one, listing **every** problem at once:
@@ -117,7 +117,7 @@ pooling only, the connection budget — is
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
 | `DATABASE_URL` | yes, unless bundled | built from `POSTGRES_*` for the bundled container | *New in 2.0 (1.x: `MONGODB_URI`).* `postgres://user:password@host:5432/database?sslmode=…`. TLS rides in the URL. Percent-encode `/ : @ ? # [ ] %` in the password — or use a hex one. Direct to PostgreSQL, or through PgBouncer in **session** mode only. Helm: `databaseUrl`, or `DATABASE_URL` in `existingSecret`. | `postgres://tasksense:<pw>@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem` |
-| `DB_MAX_CONNS` | — | `20` | *New in 2.0.* Pool ceiling, per process. Each process also keeps up to 3 connections of its own (live updates, the scheduler's lock), so budget **processes × (`DB_MAX_CONNS` + 3)** under PostgreSQL's `max_connections` ([the budget](16-EXTERNAL-DATABASES.md#the-connection-budget)). Helm: `config.database.maxConns`. | |
+| `DB_MAX_CONNS` | — | `20` | *New in 2.0.* Pool ceiling, per process. Each process also keeps connections of its own beside the pool — up to 7 in an API process (live updates, its listeners, the scheduler's lock), 2 in the automation worker, 1 in the sync and import workers — so budget **API processes × (`DB_MAX_CONNS` + 7)**, plus the workers, under PostgreSQL's `max_connections` ([the budget](16-EXTERNAL-DATABASES.md#the-connection-budget)). Helm: `config.database.maxConns`. | |
 | `DB_MIN_CONNS` | — | `2` | *New in 2.0.* Connections kept open, so the first request after a quiet spell does not pay for TCP + TLS + authentication. `0` to `DB_MAX_CONNS`. Helm: `config.database.minConns`. | |
 | `DB_CONN_MAX_LIFETIME` | — | `30m` | *New in 2.0.* A pooled connection is replaced after this long (with a little jitter). | |
 | `DB_CONN_MAX_IDLE_TIME` | — | `5m` | *New in 2.0.* An idle connection above `DB_MIN_CONNS` is closed after this long. | |
@@ -173,7 +173,7 @@ it runs. One API process by default, or 2 to 20 — see
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `WORKER_ROLE` | — | `all` | `all`: the API and every background workload, in one process. `api`: the API and its own background work — notifications, mail, webhooks, audit fan-out, kudos, file purge, scheduled housekeeping — plus automation when `AUTOMATION_RUNNER=inline` and the Jira sync when `JIRA_SYNC_RUNNER=inline`; never imports. `worker`: imports only, nothing user-facing (the compose `worker` service forces this). `sync`: the Jira sync (the compose `sync` service and the Helm sync worker force this). `automation`: automation rules (the Helm automation worker forces this). Background work is a queue in PostgreSQL that any number of processes share; periodic jobs run once per period across all of them. | **`api`** whenever the `import-worker` profile is on; the `replicas` override sets it for every API container |
+| `WORKER_ROLE` | — | `all` | `all`: the API and every background workload, in one process. `api`: the API and its own background work — notifications, mail, webhooks, audit fan-out, kudos, file purge, scheduled housekeeping — plus automation when `AUTOMATION_RUNNER=inline` and the Jira sync when `JIRA_SYNC_RUNNER=inline`; never imports. `worker`: imports only, nothing user-facing (the compose `worker` service forces this). `sync`: the Jira sync (the compose `sync` service and the Helm sync worker force this). `automation`: automation rules (the Helm automation worker forces this). Background work is a queue in PostgreSQL that any number of processes share; periodic jobs run once per period across all of them. The nightly per-workspace archives prefer a process that is not `api`; `api` processes write them only when no other role runs (see `BACKUP_HOUR`). | **`api`** whenever the `import-worker` profile is on; the `replicas` override sets it for every API container |
 | `APP_REPLICAS` *(Compose)* | — | `3` | With the `replicas` profile: how many API containers, 1–20. Without the profile it has no effect. Each gets `APP_CPU_LIMIT` / `APP_MEMORY_LIMIT`. | Fit them in the host — and in PostgreSQL's connection budget |
 | `JIRA_SYNC_RUNNER` | — | `external` in `.env.example`, with the `jira-sync` profile; the application's own default is `inline` | Where the Jira sync's background work runs. `external`: in the separate sync worker; the API only takes webhooks and queues the work. `inline`: in the API process. The Jira sync and migrations are being ported to 2.x; the worker runs them as they arrive. | **`external`** whenever the `jira-sync` profile is on and **`inline`** without it. Helm sets it from `jiraSync.enabled` |
 | `SYNC_WORKER_PORT` | — | `3100` | The sync worker's health port (`/live`, `/ready`). | Helm: `jiraSync.port` |
@@ -223,6 +223,8 @@ Admin → Email delivery overrides these once saved there.
 | `TMPDIR` | — | set by the stack | `/app/data/tmp` — where uploads are staged, on the data volume. Not configurable in `.env`. | |
 | `STORAGE_LOCAL_ROOT` | — | set by the stack | `/app/data/uploads` — attachments on the data volume (1.x: `/app/api/data/uploads`; the files themselves are unchanged). Object storage (S3/MinIO/WebDAV) is configured in Admin → Storage instead. | |
 | `BACKUP_DIR` | — | set by the stack | `/app/data/backups` — the application's own nightly per-workspace archives. Not a disaster-recovery backup ([07-BACKUP-DR](07-BACKUP-DR.md)). | |
+| `BACKUP_PAUSE_MS` | — | `50` | *New in 2.0.* How gently the nightly per-workspace archives read the database. After each batch it reads, the archive waits as long as the batch took, and at least this many milliseconds, so it never reads flat out beside your users. `0` reads without waiting; at most `60000`. The archives are written once a day per workspace, starting within the hour that begins at `BACKUP_HOUR` (by default between 00:00 and 01:00 UTC) — never when a process starts; a missed night is made up the next night. A process whose `WORKER_ROLE` is not `api` (`all`, `worker`, `sync` or `automation`) writes them; an `api` process writes them only when no process of another role is running, so an installation that runs only `api` processes still gets its archives. | `50`. Raise it if users notice the nightly archive; lower it if the archives do not finish before the working day starts |
+| `BACKUP_HOUR` | — | `0` | *New in 2.0.* The UTC hour, `0` to `23`, at which the nightly per-workspace archives may start: a pass starts between that hour and the next, so `0` means 00:00–01:00 UTC and `22` means 22:00–23:00 UTC. A pass that has started runs to its end. Any other value (out of range, or not a whole number) stops the application at start-up with a message naming the variable. | The quiet hour of your installation, in UTC |
 
 The Jira site-backup (`entities.xml`) import is not yet available in 2.0.0; it
 follows in 2.x. 1.x's `JIRA_BACKUP_MAX_GB` and `JIRA_BACKUP_RETENTION_DAYS` are
@@ -258,7 +260,7 @@ Change them only on our advice.
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `SWAGGER_ENABLED` | — | on in the application; `.env.example` and the chart: `false` | Kept from 1.x, where it served an interactive API browser. Keep it `false`. | **`false`** |
+| `API_DOCS_ENABLED` | — | on in the application; `.env.example` and the chart: `false` | The API reference at `/api-docs`: the endpoint list, `openapi.json` and the integration guides, public. `false` answers `404` for everything under `/api-docs`; the API itself is not affected. Turn it on while somebody builds an integration. *1.x called it `SWAGGER_ENABLED`; that name is still read while the new one is unset.* | **`false`** |
 | `EGRESS_ALLOWLIST` | — | empty | Internal hosts the application may call. On-premise every outbound call to a private or link-local address is refused unless its host is listed: the object-storage endpoint (S3 / MinIO / WebDAV), webhooks, automation web requests, the identity provider (OIDC), the model gateway, a Jira site on an internal address. Admin → Storage will not save an endpoint it would refuse. PostgreSQL is not affected; SMTP and LDAP only with the two switches below. See [04-CONFIGURATION](04-CONFIGURATION.md#internal-hosts-the-application-calls-egress_allowlist). | Only hosts you intend: the MinIO / S3 host if attachments are not on the volume, an internal IdP, the model gateway, the Jira host when the sync is in use |
 | `EGRESS_GUARD_SMTP` | — | off | *New in 2.0.* `true` puts a workspace's own mail relay (Admin → Email) under the same guard: a relay on a private address then needs its host in `EGRESS_ALLOWLIST`. Off, as in 1.x, because an internal relay is the normal set-up. | Off, unless your policy wants every outbound host listed |
 | `EGRESS_GUARD_LDAP` | — | off | *New in 2.0.* The same for the directories Admin → Authentication signs in against. | Off, as above |
@@ -365,7 +367,7 @@ LICENSE_KEY=tsl_...
 DATABASE_URL=postgres://tasksense:<pw>@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem
 
 SESSION_TTL_HOURS=12
-SWAGGER_ENABLED=false
+API_DOCS_ENABLED=false
 OWNER_EMAILS=
 AGENT_EXECUTOR=off
 AGENT_DISPATCHER=off
@@ -389,6 +391,6 @@ Several API processes on one large host — no Redis:
 COMPOSE_PROFILES=jira-sync,replicas
 APP_REPLICAS=3
 TRUST_PROXY=2
-# 3 API processes + the sync worker, each up to DB_MAX_CONNS + 3 = 23:
-# 92 connections — within the max_connections your DBA gives TaskSense
+# 3 API processes at up to DB_MAX_CONNS + 7 = 27, the sync worker at + 1 = 21:
+# 102 connections — within the max_connections your DBA gives TaskSense
 ```

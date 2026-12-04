@@ -95,11 +95,10 @@ tasksense.corp.internal {
 
 # ── Optional: keep a path off the user network ─────────────────────────────
 #
-# Keep SWAGGER_ENABLED=false (recommended). 1.x served a static API reference
-# at /api-docs without sign-in; if your release notes list such a page, or you
-# want any other path reachable only from an internal segment, add inside the
-# site block, ABOVE the other handle blocks (named-matcher handles are tried
-# in the order they appear):
+# API_DOCS_ENABLED=false (recommended) turns the API reference at /api-docs
+# off. If you keep it on but want it, or any other path, reachable only from
+# an internal segment, add inside the site block, ABOVE the other handle
+# blocks (named-matcher handles are tried in the order they appear):
 #
 #	@apidocs {
 #		path /api-docs /api-docs/*

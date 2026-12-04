@@ -427,6 +427,27 @@ env_set() {
   rm -f "${tmp}"
 }
 
+# env_rename FILE OLD NEW — a setting renamed between releases.
+#
+# The active OLD= line becomes a NEW= line, value and place kept; an empty
+# NEW= line gives way to it. When NEW already holds a value the application
+# ignores OLD, so its line just goes. Nothing happens without an OLD= line.
+# Like env_set, the file keeps its inode and mode.
+env_rename() {
+  local file="$1" old="$2" new="$3" tmp keep=1
+  [ -f "${file}" ] || return 0
+  grep -q "^${old}=" "${file}" || return 0
+  [ -n "$(env_value "${new}" "${file}")" ] && keep=0
+  tmp="$(mktemp "${file}.XXXXXX")"
+  ENV_OLD="${old}" ENV_NEW="${new}" ENV_KEEP="${keep}" awk '
+    BEGIN { o = ENVIRON["ENV_OLD"]; n = ENVIRON["ENV_NEW"]; keep = ENVIRON["ENV_KEEP"] == "1" }
+    keep && index($0, n "=") == 1 { next }
+    index($0, o "=") == 1 { if (keep) print n substr($0, length(o) + 1); next }
+    { print }' "${file}" > "${tmp}"
+  cat "${tmp}" > "${file}"
+  rm -f "${tmp}"
+}
+
 require_env_values() {
   local key value missing=()
   for key in "$@"; do

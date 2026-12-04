@@ -70,6 +70,20 @@ check "env_set appends what is not there" "NEW=appended" "$(tail -n1 "${WORK}/se
 check "env_set keeps the file's mode" "600" "$(mode_of "${WORK}/set.env")"
 check "env_set touches nothing else" "KEEP=1" "$(head -n1 "${WORK}/set.env")"
 
+# env_rename: SWAGGER_ENABLED, API_DOCS_ENABLED's name until 2.0.0.
+printf 'KEEP=1\nSWAGGER_ENABLED=false\nAPI_DOCS_ENABLED=\n#SWAGGER_ENABLED=true\n' > "${WORK}/rename.env"
+chmod 600 "${WORK}/rename.env"
+lib /dev/null "env_rename '${WORK}/rename.env' SWAGGER_ENABLED API_DOCS_ENABLED" >/dev/null
+check "env_rename: the old line becomes the new one, in place, value kept" "KEEP=1|API_DOCS_ENABLED=false|#SWAGGER_ENABLED=true" \
+  "$(tr '\n' '|' < "${WORK}/rename.env" | sed 's/|$//')"
+check "env_rename keeps the file's mode" "600" "$(mode_of "${WORK}/rename.env")"
+lib /dev/null "env_rename '${WORK}/rename.env' SWAGGER_ENABLED API_DOCS_ENABLED" >/dev/null
+check "env_rename twice changes nothing" "KEEP=1|API_DOCS_ENABLED=false|#SWAGGER_ENABLED=true" \
+  "$(tr '\n' '|' < "${WORK}/rename.env" | sed 's/|$//')"
+printf 'SWAGGER_ENABLED=true\nAPI_DOCS_ENABLED=false\n' > "${WORK}/rename-both.env"
+lib /dev/null "env_rename '${WORK}/rename-both.env' SWAGGER_ENABLED API_DOCS_ENABLED" >/dev/null
+check "env_rename: the new name, already set, wins; the ignored old line goes" "API_DOCS_ENABLED=false" "$(cat "${WORK}/rename-both.env")"
+
 # ── placeholders and required values ─────────────────────────────────────────
 cp "${ROOT}/compose/.env.example" "${WORK}/example.env"
 check "the example's placeholders are found" "APP_URL FIRST_ADMIN_EMAIL STORAGE_SECRET POSTGRES_PASSWORD" \

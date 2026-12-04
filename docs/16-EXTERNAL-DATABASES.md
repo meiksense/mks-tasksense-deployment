@@ -31,9 +31,9 @@ kept from 1.x but not used by 2.0 ([below](#redis)).
 | Extensions | `citext`, `pg_trgm` and `fuzzystrmatch`, all in PostgreSQL's contrib modules. The first migration creates them (`CREATE EXTENSION IF NOT EXISTS`). All three are *trusted* extensions: the database owner may create them without superuser rights, as long as the server has the contrib modules installed. Managed services offer all three. `pg_stat_statements` is recommended for diagnostics, and optional. |
 | One database | Named in `DATABASE_URL` (by convention `tasksense`), UTF-8, owned by TaskSense's account. The migrations create every table, index and trigger in it; nothing else has to be prepared. |
 | One account | Its own login role, the owner of that database. Never a superuser, never shared with another application. |
-| Connections | **Session-mode connections only** — directly, or through PgBouncer in `session` mode. Transaction and statement pooling are **not supported** ([below](#connection-pooling-and-pgbouncer)). About 23 connections per TaskSense process ([the budget](#the-connection-budget)). |
+| Connections | **Session-mode connections only** — directly, or through PgBouncer in `session` mode. Transaction and statement pooling are **not supported** ([below](#connection-pooling-and-pgbouncer)). Up to 27 connections per API process and 21–22 per worker at the default pool ([the budget](#the-connection-budget)). |
 | Network | TCP from the TaskSense host (or pods) to the server on its port (usually 5432) — or to the address that always leads to the current primary. |
-| Size | [11-SIZING › PostgreSQL](11-SIZING.md#postgresql). |
+| Size | [11-SIZING › PostgreSQL](11-SIZING.md#postgresql); memory by data size: [below](#sizing-postgresql-memory). |
 
 ---
 
@@ -251,12 +251,14 @@ PgBouncer with `pool_mode = session`. **PgBouncer in `transaction` or
 `statement` mode is not supported in 2.0**, because every process relies on
 its connections being its own:
 
-- each process keeps one `LISTEN` connection for live updates;
+- processes keep `LISTEN` connections open — an API process for live
+  updates, the background queue and AI agent events, the automation worker
+  for the background queue;
 - the scheduler holds a session **advisory lock**, so a periodic job runs once
   per period across all processes;
 - the pool sets session parameters when it connects — `statement_timeout`,
-  `idle_in_transaction_session_timeout`, `plan_cache_mode`, `timezone` — and
-  caches prepared statements per connection.
+  `idle_in_transaction_session_timeout`, `plan_cache_mode`, `jit`,
+  `timezone` — and caches prepared statements per connection.
 
 What transaction pooling looks like when it slips in anyway: boards stop
 updating live, scheduled jobs run twice or not at all, errors such as
@@ -275,17 +277,18 @@ tasksense = host=pg-primary.corp.internal port=5432 dbname=tasksense
 pool_mode = session
 max_client_conn = 300
 default_pool_size = 250                 ; at least the TaskSense budget
-ignore_startup_parameters = statement_timeout, idle_in_transaction_session_timeout, plan_cache_mode
+ignore_startup_parameters = statement_timeout, idle_in_transaction_session_timeout, plan_cache_mode, jit
 ```
 
 PgBouncer refuses startup parameters it does not track, and TaskSense sends
-those three when it connects. `ignore_startup_parameters` lets the connection
+those four when it connects. `ignore_startup_parameters` lets the connection
 through but drops them, so set the same values on the role:
 
 ```sql
 ALTER ROLE tasksense SET statement_timeout = '30s';                    -- DB_STATEMENT_TIMEOUT
 ALTER ROLE tasksense SET idle_in_transaction_session_timeout = '60s';
 ALTER ROLE tasksense SET plan_cache_mode = 'force_custom_plan';
+ALTER ROLE tasksense SET jit = off;
 ```
 
 There is no separate direct URL for migrations in 2.0: with session mode they
@@ -295,20 +298,30 @@ run through the same address.
 
 ## The connection budget
 
-Every TaskSense process opens its own pool: up to `DB_MAX_CONNS` (20), plus up
-to 3 connections of its own — live updates and the scheduler's lock. So:
+Every TaskSense process opens its own pool of up to `DB_MAX_CONNS` (20). Beside
+the pool it holds connections of its own, which `DB_MAX_CONNS` does not cap.
+How many depends on the process's role (`WORKER_ROLE`):
 
-**connections = processes × (`DB_MAX_CONNS` + 3)**, which must fit under
-PostgreSQL's `max_connections`, after what your DBAs reserve for themselves
-and other applications.
+| Process | Connections | At `DB_MAX_CONNS=20` | Beside the pool |
+| --- | --- | --- | --- |
+| API (`all`, `api`) | `DB_MAX_CONNS` + 7 | 27 | live updates: a pool of 3 and its `LISTEN` connection; the background queue's `LISTEN` connection; the scheduler's lock; the AI agent events' `LISTEN` connection, opened with the first agent activity stream |
+| Automation worker (`automation`) | `DB_MAX_CONNS` + 2 | 22 | the background queue's `LISTEN` connection; the scheduler's lock |
+| Sync worker (`sync`), import worker (`worker`) | `DB_MAX_CONNS` + 1 | 21 | the scheduler's lock |
+
+So:
+
+**connections = API processes × (`DB_MAX_CONNS` + 7) + automation workers ×
+(`DB_MAX_CONNS` + 2) + sync and import workers × (`DB_MAX_CONNS` + 1)**, which
+must fit under PostgreSQL's `max_connections`, after what your DBAs reserve for
+themselves and other applications.
 
 | Topology | Processes | Connections at `DB_MAX_CONNS=20` |
 | --- | --- | --- |
-| Compose default: API (`all`) + sync worker | 2 | 46 |
+| Compose default: API (`all`) + sync worker | 2 | 48 |
 | + import worker | 3 | 69 |
-| `replicas` with 3 API containers + sync worker | 4 | 92 |
-| Helm: 5 API pods + sync + automation workers | 7 | 161 |
-| Helm: 20 API pods + sync + automation workers | 22 | 506 — lower `DB_MAX_CONNS` or raise `max_connections` |
+| `replicas` with 3 API containers + sync worker | 4 | 102 |
+| Helm: 5 API pods + sync + automation workers | 7 | 178 |
+| Helm: 20 API pods + sync + automation workers | 22 | 583 — lower `DB_MAX_CONNS` or raise `max_connections` |
 
 Add, while they run: the migration (a couple of connections), a backup
 (`pg_dump`, one), one more API pod during a rolling update, and the import
@@ -319,6 +332,121 @@ With many pods, a smaller pool each is usually right: `DB_MAX_CONNS=10` for
 twenty pods still leaves each one ten connections for requests. Whether a pool
 is too small shows in `tasksense_pg_pool_acquires_waited_total` and
 `tasksense_pg_pool_acquire_wait_seconds_total` ([09-MONITORING](09-MONITORING.md)).
+
+---
+
+## Sizing PostgreSQL memory
+
+PostgreSQL answers from memory what it finds in `shared_buffers` or in the
+operating system's file cache, and reads the rest from disk. Size its memory
+for the **hot indexes** ([below](#which-indexes-are-hot)). In a load test at
+2 million tasks with 2 GB of `shared_buffers` they came to 15 GB, and reading
+data files from disk (`IO/DataFileRead`) was the top database wait in every
+phase.
+
+| Tasks | Database | Hot indexes | RAM (database host) | `shared_buffers` | `effective_cache_size` | `work_mem` | `maintenance_work_mem` | `max_connections` (API processes) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 50 000 *(extrapolated)* | 1 GB | 0.6 GB | 4 GB | `1GB` | `3GB` | `8MB` | `256MB` | `100` (1–2) |
+| **200 000** *(measured)* | 4 GB | 2.4 GB | 8 GB | `2GB` | `6GB` | `16MB` | `512MB` | `100` (1–2) |
+| 500 000 *(extrapolated)* | 8 GB | 4.5 GB | 16 GB | `4GB` | `11GB` | `16MB` | `1GB` | `100` (1–2) |
+| 1 million *(extrapolated)* | 15 GB | 8 GB | 16 GB | `4GB` | `11GB` | `16MB` | `1GB` | `150` (up to 4) |
+| **2 million** *(measured)* | 29 GB | 15 GB | 32 GB | `8GB` | `22GB` | `16MB` | `2GB` | `200` (up to 6) |
+
+- **Tasks** counts every task in the database, open and closed, with a
+  typical history: about 20 trail rows, 5 comments and 1.7 worklogs each.
+- **Measured** on two copies of one test workspace with that mix: 200 000
+  tasks, and the same grown to 2 million. The other rows are extrapolated
+  from them: 50 000 at the 200 000 row's size per task; 500 000 and 1 million
+  on the straight line between the measured rows, about 15 kB of database and
+  7.4 kB of hot index for each further task.
+- **RAM** keeps the hot indexes at about half of it or less, so they fit in
+  `shared_buffers` plus the file cache with room left for the rows the reads
+  need. 4 GB is the floor.
+- **`max_connections`** covers the API processes in brackets, the sync worker,
+  and about ten more for the migration, a backup and your DBAs. Each further
+  worker brings its own pool ([the connection budget](#the-connection-budget)).
+  Every connection costs memory, so do not set it far above the budget.
+- **The bundled PostgreSQL** (Compose) takes the RAM column as
+  `POSTGRES_MEMORY_LIMIT`, and `POSTGRES_SHARED_BUFFERS`,
+  `POSTGRES_EFFECTIVE_CACHE_SIZE` and `POSTGRES_MAX_CONNECTIONS`. `work_mem`
+  and `maintenance_work_mem` keep PostgreSQL's defaults there (4 MB and 64 MB).
+
+### Which indexes are hot
+
+The indexes every write adds to. A task write puts a new version of the task's
+row into up to 29 indexes of `tasks`: the revision it stamps is indexed, so no
+update can skip them. Every trail row goes into five indexes of `history`, and
+each write records at least one. A comment goes into five indexes of
+`task_comments`, two of them full-text; a new or retitled task into
+`task_search`; a worklog into `worklogs`. Most of these entries land on a page
+anywhere in the index, not at its end, so the whole index is in play. A page
+that is not in memory is a disk read inside the write — and a workspace's
+writes commit one at a time, so the next write waits for that read too.
+
+Check yours in `psql`, connected to the TaskSense database:
+
+```sql
+SELECT coalesce(relname, 'total')                AS "table",
+       pg_size_pretty(sum(pg_indexes_size(oid)))  AS hot_indexes,
+       pg_size_pretty(sum(pg_relation_size(oid))) AS rows
+  FROM pg_class
+ WHERE relnamespace = 'public'::regnamespace
+   AND relname IN ('tasks', 'history', 'task_comments', 'task_search', 'worklogs')
+ GROUP BY ROLLUP (relname)
+ ORDER BY sum(pg_indexes_size(oid)) DESC;
+```
+
+At 2 million tasks:
+
+```
+     table     | hot_indexes |  rows
+---------------+-------------+---------
+ total         | 15 GB       | 11 GB
+ history       | 8385 MB     | 4755 MB
+ task_comments | 3304 MB     | 2638 MB
+ tasks         | 1961 MB     | 2759 MB
+ task_search   | 1573 MB     | 990 MB
+ worklogs      | 299 MB      | 293 MB
+```
+
+A `total` above about half the RAM: add memory before anything else. The
+indexes grow with use, not only with the data: one filled by daily writes is
+less tightly packed than one built in a single pass, as after a restore. The
+200 000-task database, grown by inserts and test writes, holds 12.6 kB of hot
+index per task; the 2 million one, built in one pass, 7.9 kB. Measure again as
+the data grows.
+
+### Rules of thumb
+
+- **`shared_buffers`: about 25 % of RAM.** PostgreSQL's own cache. The file
+  cache holds much of the rest, so far more than a quarter mostly keeps the
+  same pages twice. A change needs a restart.
+- **`effective_cache_size`: about 70–75 % of RAM.** It reserves nothing; it
+  tells the planner how much of the data is likely in memory. Set too low, the
+  planner turns away from the index reads TaskSense's queries are built on.
+- **`work_mem` 16 MB, `maintenance_work_mem` about 1/16 of RAM.** `work_mem`
+  is per sort or hash step of a statement, not per connection; the 2 million
+  test ran at 16 MB. Raise it only if `temp_files` in `pg_stat_database`
+  keeps growing. `maintenance_work_mem` serves index builds during upgrades and
+  vacuum; each autovacuum worker may use as much.
+- **`random_page_cost = 1.1` on SSD.** The default, 4.0, prices a random page
+  read at four sequential ones, as on a spinning disk. On SSD the two cost
+  about the same, and at 4.0 the planner reads whole large tables where an
+  index would find the rows in a few pages. The bundled PostgreSQL sets 1.1.
+- **`huge_pages` on Linux**, from about 8 GB of `shared_buffers`. Every
+  connection maps `shared_buffers`; in 4 kB pages that costs up to 16 MB of
+  page tables per connection at 8 GB, about 3 GB for 200 connections. Reserve
+  huge pages (`vm.nr_hugepages`; with the server stopped,
+  `postgres -D <data directory> -C shared_memory_size_in_huge_pages` prints
+  how many) and set `huge_pages = on`. The default, `try`, falls back to
+  normal pages without a word.
+- **JIT off.** TaskSense 2.0 turns it off on every connection it opens
+  (`jit = off`, set as the connection starts). Its statements are short and
+  planned on every run; at 2 million tasks JIT spent 3 s compiling a 2 ms
+  statement that runs every minute. Nothing to set on the server; behind
+  PgBouncer, set it on the role ([above](#connection-pooling-and-pgbouncer)).
+- **Autovacuum on, with PostgreSQL's defaults.** TaskSense's migrations set no
+  autovacuum options on any table.
 
 ---
 
@@ -381,7 +509,7 @@ your external one — restore a backup to bring the data across.
 | `permission denied to create extension "…"` | The account may not create extensions | A DBA creates the three (step 1) |
 | `permission denied for schema public` | The account does not own the database | `ALTER DATABASE tasksense OWNER TO tasksense` |
 | `sorry, too many clients already` / `remaining connection slots are reserved` | Over `max_connections` | [The budget](#the-connection-budget): lower `DB_MAX_CONNS` or raise `max_connections` |
-| `unsupported startup parameter: statement_timeout` | PgBouncer in front | `ignore_startup_parameters` and the role settings above |
+| `unsupported startup parameter: statement_timeout` (or `jit`) | PgBouncer in front | `ignore_startup_parameters` and the role settings above |
 | `prepared statement "stmtcache_…" already exists`, live updates stop, jobs run twice | PgBouncer in `transaction` mode | `pool_mode = session` |
 | `GET /api/v1/health` answers 503, `tasksense-migrate version` says `dirty=true` | A migration failed half-way | [10-TROUBLESHOOTING](10-TROUBLESHOOTING.md) |
 | The application log names the wrong host | `bundled-postgres` still in `COMPOSE_PROFILES` | `preflight.sh` flags the conflict |

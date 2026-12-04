@@ -326,13 +326,17 @@ acceptance criteria — a single structured completion per step, no tools.
 
 | Path | What | Default |
 | --- | --- | --- |
-| `/api/v1/swagger` | Interactive API browser | **Not served by 2.0.** `SWAGGER_ENABLED` is still read for compatibility with 1.x; keep it `false` |
-| `/api-docs`, `/docs` | The API reference and the product guide in the web interface | Reachable without sign-in |
+| `/api-docs` | The API reference: the endpoint list, `openapi.json` and the integration guides | Reachable without sign-in while `API_DOCS_ENABLED` is on — the application's default. `API_DOCS_ENABLED=false`, the value in `.env.example` and the chart, answers `404` for everything under it |
+| `/docs` | The product guide | Reachable without sign-in |
 
-None of them grants access — every API call still needs a credential — but a
+1.x's interactive API browser at `/api/v1/swagger` is not served by 2.0; the
+API reference at `/api-docs` replaces it.
+
+Neither grants access — every API call still needs a credential — but a
 reference publishes the API surface. If your policy treats it as
-reconnaissance, limit `/api-docs` (and `/docs`) to an internal segment at the
-proxy; `examples/nginx.conf` and `examples/Caddyfile` show how.
+reconnaissance, keep `API_DOCS_ENABLED=false`, or limit `/api-docs` (and
+`/docs`) to an internal segment at the proxy; `examples/nginx.conf` and
+`examples/Caddyfile` show how.
 
 ---
 
@@ -427,7 +431,7 @@ Before going live:
 - [ ] TLS on the reverse proxy with a certificate your clients trust; proxy logs without query strings
 - [ ] `BIND_ADDRESS=127.0.0.1`, or the proxy's interface plus a firewall rule
 - [ ] `SESSION_TTL_HOURS=12` (or your policy)
-- [ ] `SWAGGER_ENABLED=false`; `/api-docs` restricted at the proxy if required
+- [ ] `API_DOCS_ENABLED=false`, or `/api-docs` restricted at the proxy if your policy requires it
 - [ ] `AGENT_EXECUTOR=off`; `AGENT_DISPATCHER=off` unless an AI pilot is approved
 - [ ] `OWNER_EMAILS` empty
 - [ ] `EGRESS_ALLOWLIST` empty, or only hosts you intend
