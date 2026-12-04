@@ -23,7 +23,49 @@ Two different things, do not confuse them:
 | | What it is | Use it for |
 | --- | --- | --- |
 | **`scripts/backup.sh`** | Database dump + attachments + configuration, in one archive | **Disaster recovery.** Rebuilds an installation from nothing |
-| Admin → Backup & export | The application's nightly per-workspace archive of the workspace's content (`BACKUP_DIR`, the newest 14 kept) | Undoing a mistake, exporting content. It deliberately excludes credentials, token hashes and attachments, so it cannot rebuild an installation |
+| Admin → Backup & export | The application's nightly per-workspace archive of the workspace's content (`BACKUP_DIR`, the newest 14 kept) | Undoing a mistake, exporting content, moving one workspace ([restoring it](#restoring-a-workspace-from-its-archive)). It deliberately excludes credentials, token hashes and attachments, so it cannot rebuild an installation |
+
+### Restoring a workspace from its archive
+
+Admin → Backup & export → **Restore** takes one of those archives (a nightly
+one from `BACKUP_DIR`, a downloaded `.ndjson` export, or an archive written by
+TaskSense 1.x) and puts it back into the workspace you are signed in to. Only
+someone who manages access can, at most twenty times a minute.
+
+- **Whole or nothing.** The restore runs as one database transaction. An
+  archive that was cut off (no end line, or fewer rows than it declares) is
+  refused before anything is written; a row the database refuses part-way
+  undoes everything the restore did. The answer says why, and the workspace is
+  as it was.
+- **Nothing is deleted.** Every task, comment, worklog, history entry and page
+  is written back by its id — replacing the workspace's own row with that id,
+  leaving rows the archive does not hold where they are. Running the same
+  archive twice writes the same rows. The configuration lists the archive
+  holds whole (the structure, epics, KPIs, custom fields, workflows, schemes,
+  the AI roster, kudos) replace the workspace's.
+- **One at a time.** A second restore of the same workspace is refused while
+  one runs. Task changes in that workspace wait for it.
+- **People.** A person the archive names who has an account keeps it
+  unchanged — a restore adds nobody to a workspace they did not join; invite
+  them. A person with no account gets one **without a password**, a member of
+  the workspace — they sign in through your directory or single sign-on, or
+  set a password by reset. A person whose e-mail already belongs to an
+  account (the administrator who set up a new installation, for example) is
+  that account. Someone the work names who is no longer a member keeps their
+  assignments through an account that cannot sign in and belongs to no
+  workspace.
+- **Not in the archive, not restored:** attachments (their files stay in the
+  storage they were in), credentials and API tokens, notifications, the
+  agents' run logs, the trash.
+
+Size it like the data: the upload is staged in the application's temporary
+directory (the archive's size), and PostgreSQL writes the restored rows in
+one transaction. A workspace of 200,000 tasks with a million comments and
+four million history entries (a 1.3 GB archive) took about 22 minutes on a
+busy test machine — most of it the search indexes of the comments and tasks.
+Restore at a quiet time, and use the API (`POST /api/v1/import/archive`, the
+file as the multipart field `file`) where a browser upload of that size is
+impractical.
 
 ---
 
