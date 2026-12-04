@@ -4,7 +4,7 @@
 
 Please report privately rather than opening a public issue:
 
-**security@yurdtech.az**
+**security@meiksense.com**
 
 Include:
 
@@ -19,7 +19,7 @@ than let the clock run. Security fixes are marked as such in the release notes.
 If you would rather encrypt the report, ask for our PGP key first.
 
 Everything that is not a vulnerability — support, licences, registry tokens —
-goes to **info@yurdtech.az**.
+goes to **info@meiksense.com**.
 
 ## What is in scope
 
@@ -41,7 +41,7 @@ regulated installation are in
 The current minor release and the one before it receive security fixes. These
 deployment files are for TaskSense **2.0.0** or later; installations on 1.x use
 the 1.x deployment repository,
-[github.com/yurdtech/tasksense-deployment](https://github.com/yurdtech/tasksense-deployment),
+[github.com/meiksense/tasksense-deployment](https://github.com/meiksense/tasksense-deployment),
 and its security policy. Moving from 1.x to 2.0 is described in
 [docs/08-UPGRADE.md](docs/08-UPGRADE.md#upgrading-from-1x-to-20); within 2.x,
 skipping minor versions is supported.

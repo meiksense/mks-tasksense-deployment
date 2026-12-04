@@ -17,7 +17,7 @@ files, no images), the chart `tasksense-<version>.tgz`, `SHA256SUMS`,
 
 These are the 2.0 packages. TaskSense 1.x is published under its own names and
 installed from the 1.x repository,
-[github.com/yurdtech/tasksense-deployment](https://github.com/yurdtech/tasksense-deployment).
+[github.com/meiksense/tasksense-deployment](https://github.com/meiksense/tasksense-deployment).
 
 Which path is yours:
 
@@ -390,7 +390,7 @@ and the script prints the `helm install` command with
 
 Rotation is a new token from us, not something you generate:
 
-1. Ask us (info@yurdtech.az) — routinely before expiry, **immediately** if the
+1. Ask us (info@meiksense.com) — routinely before expiry, **immediately** if the
    token may have been exposed. Each customer has their own, so revoking yours
    affects nobody else.
 2. Re-run the login wherever the old one was used:
@@ -425,4 +425,4 @@ shell profile; `install.sh` never writes it to disk itself.
 | `verify-signature.sh`: `signature verification failed` | The checksums were not signed by that key | **Do not install.** Contact us |
 
 Still stuck: `./scripts/collect-diagnostics.sh` and send the archive to
-info@yurdtech.az.
+info@meiksense.com.

@@ -491,7 +491,7 @@ Stated plainly, so they are not discovered during an audit:
 
 ## Reporting a vulnerability
 
-Privately, not as a public issue: **security@yurdtech.az**. Include the version
+Privately, not as a public issue: **security@meiksense.com**. Include the version
 (`curl https://<your-host>/api/v1/version`), what you observed, and how to
 reproduce it. We acknowledge within two business days and aim to ship a fix
 for a confirmed critical issue within five. Details: [SECURITY.md](../SECURITY.md).

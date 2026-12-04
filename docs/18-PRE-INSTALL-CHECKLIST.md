@@ -279,15 +279,15 @@ it ([08-UPGRADE › The import](08-UPGRADE.md#the-import)).
 
 In every case:
 
-- [ ] Read-only registry token received from YurdTech (username `meiksense`)
+- [ ] Read-only registry token received from Meiksense (username `meiksense`)
 - [ ] `cosign` installed where artefacts are verified
-- [ ] cosign key fingerprint compared out-of-band with YurdTech
+- [ ] cosign key fingerprint compared out-of-band with Meiksense
 
 ---
 
 ## 11. Who does what
 
-| Task | Infrastructure | Network | PKI | Directory / IdP team | DBA | Security | Application owner | YurdTech |
+| Task | Infrastructure | Network | PKI | Directory / IdP team | DBA | Security | Application owner | Meiksense |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | VM / cluster, OS, Docker | **R** | | | | | | | advises |
 | Firewall rules, DNS | | **R** | | | | A | | provides matrix |
@@ -304,7 +304,7 @@ In every case:
 | Upgrades | C | | | | C | A | **R** | release notes |
 | Support | | | | | | | C | **R** — no remote access; diagnostics archive only |
 
-R = responsible, A = approves, C = consulted. YurdTech has **no remote access**
+R = responsible, A = approves, C = consulted. Meiksense has **no remote access**
 to your environment; support works from the redacted output of
 `./scripts/collect-diagnostics.sh`.
 

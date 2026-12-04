@@ -142,7 +142,7 @@ config:
 ```
 
 - **The cap is 20.** `replicaCount` and `autoscaling.maxReplicas` above 20 are
-  refused. Beyond it, talk to us (info@yurdtech.az).
+  refused. Beyond it, talk to us (info@meiksense.com).
 - **Shared files.** Several pods need a `ReadWriteMany` data volume, or
   attachments in an object store.
 - **The connection budget.** Every API pod opens up to `DB_MAX_CONNS` connections

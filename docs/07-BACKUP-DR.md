@@ -209,7 +209,7 @@ archive into a newer version is normal.
 
 A 1.x archive holds a `mongodump` of MongoDB, which 2.0 cannot read.
 `restore.sh` recognises one and refuses it, with a pointer to the 1.x
-deployment repository (<https://github.com/yurdtech/tasksense-deployment>),
+deployment repository (<https://github.com/meiksense/tasksense-deployment>),
 whose `restore.sh` restores it into a 1.x installation. To bring 1.x data
 into 2.0, use the import of the upgrade, not a restore:
 [08-UPGRADE](08-UPGRADE.md#upgrading-from-1x-to-20).

@@ -49,7 +49,12 @@ MONGO_VOLUME="${MONGO_VOLUME:-tasksense-mongo-data}"
 DEFAULT_IMAGE=ghcr.io/meiksense/mks-tasksense
 # 1.x's image: a configuration still naming it is a 1.x one (upgrade.sh --from-v1).
 # shellcheck disable=SC2034  # read by upgrade.sh
-V1_DEFAULT_IMAGE=ghcr.io/yurdtech/tasksense
+V1_DEFAULT_IMAGE=ghcr.io/meiksense/tasksense
+# 1.x releases published before the move to ghcr.io/meiksense named this one.
+V1_EARLIER_IMAGE=ghcr.io/yurdtech/tasksense
+
+# is_v1_image <image>: true when <image> is 1.x's own image, under either name.
+is_v1_image() { [ -n "$1" ] && { [ "$1" = "${V1_DEFAULT_IMAGE}" ] || [ "$1" = "${V1_EARLIER_IMAGE}" ]; }; }
 # Where upgrade.sh records what rollback.sh needs: line 1 the version it came
 # from, line 2 `backup=<archive>` taken just before it, and after an upgrade
 # from 1.x a `from-v1=<1.x configuration>` line.
@@ -793,7 +798,7 @@ size_to_mb() {
 # ── Registry access ──────────────────────────────────────────────────────────
 
 # Where to ask for a registry token.
-SUPPORT_EMAIL="${SUPPORT_EMAIL:-info@yurdtech.az}"
+SUPPORT_EMAIL="${SUPPORT_EMAIL:-info@meiksense.com}"
 
 # The account the tokens we issue belong to.
 #

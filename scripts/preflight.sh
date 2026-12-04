@@ -741,8 +741,8 @@ step "Images"
 
 IMAGE_SET="$(env_value TASKSENSE_IMAGE)"
 APP_IMG="$(app_image "${CHECK_VERSION}")"
-if [ "${IMAGE_SET}" = "${V1_DEFAULT_IMAGE}" ]; then
-  fail "TASKSENSE_IMAGE=${V1_DEFAULT_IMAGE} is the 1.x image — 2.0 is ${DEFAULT_IMAGE}"
+if is_v1_image "${IMAGE_SET}"; then
+  fail "TASKSENSE_IMAGE=${IMAGE_SET} is the 1.x image — 2.0 is ${DEFAULT_IMAGE}"
   detail "Remove the line (the default is right), or point it at your mirror's copy of the 2.0 image."
 else
   ok "application: ${APP_IMG}"

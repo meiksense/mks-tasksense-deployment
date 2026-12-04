@@ -106,7 +106,7 @@ secret/ghcr created
 
 The username is `meiksense` — the account the token belongs to, not yours.
 The token is read-only and issued per customer; no token yet, ask
-**info@yurdtech.az**. The chart expects the secret to be named `ghcr` by
+**info@meiksense.com**. The chart expects the secret to be named `ghcr` by
 default (`imagePullSecrets`). From your own mirror, see [Air-gapped](#air-gapped-install).
 
 To pull the chart itself from the OCI registry, sign Helm in once:

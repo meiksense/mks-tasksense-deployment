@@ -821,7 +821,7 @@ curl -s -H "Authorization: Bearer <token>" http://127.0.0.1:3000/api/v1/billing/
 | --- | --- | --- |
 | `absent` | No `LICENSE_KEY` | Free-tier limits are correct behaviour — [14-LICENSING](14-LICENSING.md) |
 | `invalid` | The key was copied short or altered | It must start with `tsl_` and include everything after it, on one line |
-| `expired` | The date inside the key has passed | Renew at info@yurdtech.az. Your data is untouched |
+| `expired` | The date inside the key has passed | Renew at info@meiksense.com. Your data is untouched |
 | `valid` | The licence is fine | The limit hit is the one in the key — check `over` on `/api/v1/team/seats` |
 
 **On-premise, exceeding the seat count does not block sign-in.** If somebody
@@ -899,7 +899,7 @@ on 2.0 and hold the `tasksense-pre-v2-…` archive somewhere safe.
 PostgreSQL archives.
 
 **Fix:** restore it into 1.x with the 1.x repository
-(<https://github.com/yurdtech/tasksense-deployment>), or bring 1.x data into 2.0
+(<https://github.com/meiksense/tasksense-deployment>), or bring 1.x data into 2.0
 with the upgrade's import — [07-BACKUP-DR](07-BACKUP-DR.md).
 
 ### Attachments will not download after a restore, or directory sign-in stopped
@@ -933,7 +933,7 @@ user names and task titles:
 tar tzf tasksense-diagnostics-*.tar.gz
 ```
 
-Send it to **info@yurdtech.az** (or your support contact) with what you
+Send it to **info@meiksense.com** (or your support contact) with what you
 expected and what happened instead. For an upgrade from 1.x, add the `.md`
 reports from `backups/v1-import-<stamp>/`. Never send `compose/.env`, a Secret,
 a backup archive or the `.json` import reports — they contain credentials or

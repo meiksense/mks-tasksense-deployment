@@ -210,7 +210,7 @@ spec:
             description: >-
               On expiry the instance drops to free-tier limits — 10 accounts and
               500 automation runs a month. Data is never blocked and nobody is
-              signed out; the limits simply come back. Renew at info@yurdtech.az.
+              signed out; the limits simply come back. Renew at info@meiksense.com.
 
         - alert: TaskSenseLicenceExpired
           expr: tasksense_license_expired == 1
@@ -221,7 +221,7 @@ spec:
             summary: The TaskSense licence has expired
             description: >-
               Free-tier limits are in force. Your data is untouched and still
-              fully accessible. Renew at info@yurdtech.az.
+              fully accessible. Renew at info@meiksense.com.
 
         - alert: TaskSenseLicenceInvalid
           expr: tasksense_license_invalid == 1

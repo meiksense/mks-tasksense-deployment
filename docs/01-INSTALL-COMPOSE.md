@@ -15,7 +15,7 @@ balancer ([the `replicas` profile](#several-api-processes-the-replicas-profile))
 > installation is not a fresh install: its data moves from MongoDB to
 > PostgreSQL. Follow [08-UPGRADE › Upgrading from 1.x to 2.0](08-UPGRADE.md#upgrading-from-1x-to-20)
 > instead. For a new 1.x installation, use the 1.x repository,
-> <https://github.com/yurdtech/tasksense-deployment>.
+> <https://github.com/meiksense/tasksense-deployment>.
 
 > **Not in 2.0:** the service desk, ITSM and ITAM (customer portal, SLAs,
 > queues, request types, assets). They are designed separately and come in a

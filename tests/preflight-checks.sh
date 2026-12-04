@@ -244,7 +244,8 @@ warns "bundled-redis without replicas" "bundled-redis is in COMPOSE_PROFILES wit
   "COMPOSE_PROFILES=bundled-postgres,jira-sync,bundled-redis" "${RPW}"
 
 # ── images and certificates ──────────────────────────────────────────────────
-blocks "1.x's image" "TASKSENSE_IMAGE=ghcr.io/yurdtech/tasksense is the 1.x image" "TASKSENSE_IMAGE=ghcr.io/yurdtech/tasksense"
+blocks "1.x's image" "TASKSENSE_IMAGE=ghcr.io/meiksense/tasksense is the 1.x image" "TASKSENSE_IMAGE=ghcr.io/meiksense/tasksense"
+blocks "1.x's image under its earlier name" "TASKSENSE_IMAGE=ghcr.io/yurdtech/tasksense is the 1.x image" "TASKSENSE_IMAGE=ghcr.io/yurdtech/tasksense"
 warns "a mirror for the app but Docker Hub for the database" "TASKSENSE_IMAGE comes from your registry, but POSTGRES_IMAGE is unset" \
   "TASKSENSE_IMAGE=harbor.acme.invalid/tasksense/mks-tasksense"
 printf 'not a certificate\n' > "${SANDBOX}/compose/certs/junk.pem"

@@ -176,4 +176,4 @@ WARNING: image.tag=latest — a restart can land on a different version than the
   migrations ran for. Pin a version.
 {{- end }}
 
-Docs: docs/02-INSTALL-KUBERNETES.md, docs/03-INSTALL-OPENSHIFT.md — support: info@yurdtech.az
+Docs: docs/02-INSTALL-KUBERNETES.md, docs/03-INSTALL-OPENSHIFT.md — support: info@meiksense.com

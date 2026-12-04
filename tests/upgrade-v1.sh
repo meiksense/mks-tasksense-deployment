@@ -38,7 +38,7 @@ v1_env() {  # v1_env <file> [extra KEY=VALUE lines…]
   local out="$1"; shift
   {
     printf 'TASKSENSE_VERSION=1.1.6\n'
-    printf 'TASKSENSE_IMAGE=ghcr.io/yurdtech/tasksense\n'
+    printf 'TASKSENSE_IMAGE=ghcr.io/meiksense/tasksense\n'
     printf 'COMPOSE_PROFILES=bundled-mongo,jira-sync\n'
     printf 'WORKER_ROLE=all\nJIRA_SYNC_RUNNER=external\n'
     printf 'BIND_ADDRESS=127.0.0.1\nHTTP_PORT=39317\n'

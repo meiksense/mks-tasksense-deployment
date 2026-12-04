@@ -137,7 +137,7 @@ for image in "${IMAGES[@]}"; do
   docker pull --quiet --platform "${PLATFORM}" "${image}" >/dev/null \
     || die "docker pull ${image} failed" \
       "Signed in?  echo \"\$TOKEN\" | docker login ghcr.io -u ${REGISTRY_ACCOUNT} --password-stdin" \
-      "No token yet? Ask info@yurdtech.az (docs/13-REGISTRY-ACCESS.md)."
+      "No token yet? Ask info@meiksense.com (docs/13-REGISTRY-ACCESS.md)."
 done
 
 step "save images.tar"

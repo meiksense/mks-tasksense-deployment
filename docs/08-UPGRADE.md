@@ -367,9 +367,9 @@ What changes for you:
 
 | | 1.x | 2.0 |
 | --- | --- | --- |
-| Deployment files | `github.com/yurdtech/tasksense-deployment` | `github.com/meiksense/mks-tasksense-deployment` (this repository) |
-| Image | `ghcr.io/yurdtech/tasksense` | `ghcr.io/meiksense/mks-tasksense` |
-| Chart | `oci://ghcr.io/yurdtech/charts/tasksense` | `oci://ghcr.io/meiksense/charts/tasksense` — same chart name, so resource and PVC names do not change |
+| Deployment files | `github.com/meiksense/tasksense-deployment` | `github.com/meiksense/mks-tasksense-deployment` (this repository) |
+| Image | `ghcr.io/meiksense/tasksense` | `ghcr.io/meiksense/mks-tasksense` |
+| Chart | `oci://ghcr.io/meiksense/charts/tasksense` (1.x versions) | the same chart, 2.x versions — resource and PVC names do not change |
 | Database | MongoDB 7 | PostgreSQL 17 — bundled on Compose (`bundled-postgres`), yours on Kubernetes |
 | Data volume mount path | `/app/api/data` | `/app/data` — the same volume (`tasksense-app-data`, the `<release>-data` PVC), the same `uploads/` layout |
 | Processes | API, import, sync and automation workers, `WORKER_ROLE` | the same roles and ports, one binary (`tasksense-worker`) |
@@ -382,7 +382,7 @@ What changes for you:
 request types and assets — **are not in 2.0.** They are designed separately and
 come in a later 2.x release. **An installation that uses them stays on 1.x
 until then**; the 1.x deployment files stay at
-<https://github.com/yurdtech/tasksense-deployment>. The importer reports their
+<https://github.com/meiksense/tasksense-deployment>. The importer reports their
 collections as *not loaded (out of scope)* and leaves them in MongoDB
 untouched.
 

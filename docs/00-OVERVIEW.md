@@ -3,7 +3,7 @@
 What TaskSense is, what running it on your own infrastructure involves, and what
 to decide before you start. Applies to **TaskSense 2.0.0** and later. For a 1.x
 installation, use the 1.x deployment files:
-<https://github.com/yurdtech/tasksense-deployment>.
+<https://github.com/meiksense/tasksense-deployment>.
 
 ---
 

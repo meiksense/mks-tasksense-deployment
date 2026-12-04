@@ -22,7 +22,7 @@
 #
 # The public key: --key, else cosign.pub beside the file, else the cosign.pub
 # shipped in this repository. Its fingerprint is printed — compare it with the
-# one YurdTech gave you through another channel (info@yurdtech.az): a key that
+# one Meiksense gave you through another channel (info@meiksense.com): a key that
 # arrived with the download proves only that the two arrived together.
 
 set -euo pipefail
@@ -80,7 +80,7 @@ else
   if [ -z "${KEY}" ]; then
     if [ -f "${DIR}/cosign.pub" ]; then KEY="${DIR}/cosign.pub"
     elif [ -f "${REPO_ROOT}/cosign.pub" ]; then KEY="${REPO_ROOT}/cosign.pub"
-    else fail "no public key: pass --key, or put cosign.pub beside the file" "Get it from the release page and compare its fingerprint with YurdTech."; fi
+    else fail "no public key: pass --key, or put cosign.pub beside the file" "Get it from the release page and compare its fingerprint with Meiksense."; fi
   fi
   [ -f "${KEY}" ] || fail "no such key: ${KEY}"
 
@@ -91,7 +91,7 @@ else
   else
     printf '  key %s\n  fingerprint (SHA-256 of the key file): %s%s%s\n' "${KEY}" "$B" "$(sha256_of "${KEY}")" "$N"
   fi
-  echo "  compare it with the fingerprint YurdTech gave you out-of-band"
+  echo "  compare it with the fingerprint Meiksense gave you out-of-band"
 
   # Offline first: the key is what is being checked. A cosign that wants the
   # transparency log needs network the secure side does not have, so on a
@@ -102,7 +102,7 @@ else
     printf '  %s✓%s SHA256SUMS is signed by that key\n' "$G" "$N"
   else
     fail "the signature does not verify — SHA256SUMS was not signed by the key in ${KEY}" \
-         "Do not install anything from this download. Contact ${SUPPORT_EMAIL:-info@yurdtech.az}."
+         "Do not install anything from this download. Contact ${SUPPORT_EMAIL:-info@meiksense.com}."
   fi
 fi
 

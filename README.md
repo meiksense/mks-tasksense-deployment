@@ -31,7 +31,7 @@ take our word for it.
 > then.**
 >
 > **Installing or running 1.x?** Use the 1.x deployment files:
-> <https://github.com/yurdtech/tasksense-deployment>.
+> <https://github.com/meiksense/tasksense-deployment>.
 
 ---
 
@@ -295,8 +295,8 @@ TaskSense is commercial software. A signed `LICENSE_KEY` enables the licensed
 tier; it is **verified offline** — no activation server, no phone-home, no usage
 reporting. An expired licence never blocks access to your data.
 
-- **Support, licences, registry tokens:** [info@yurdtech.az](mailto:info@yurdtech.az)
-- **Security issues:** [security@yurdtech.az](mailto:security@yurdtech.az) — see [SECURITY.md](SECURITY.md)
+- **Support, licences, registry tokens:** [info@meiksense.com](mailto:info@meiksense.com)
+- **Security issues:** [security@meiksense.com](mailto:security@meiksense.com) — see [SECURITY.md](SECURITY.md)
 
 When you contact support, send the output of `./scripts/collect-diagnostics.sh`
 (Compose) or `kubectl -n tasksense get pods` plus the failing pod's log (Helm).

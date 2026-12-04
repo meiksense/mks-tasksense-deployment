@@ -22,8 +22,8 @@ home: https://github.com/meiksense/mks-tasksense-deployment
 sources:
   - https://github.com/meiksense/mks-tasksense-deployment
 maintainers:
-  - name: YurdTech
-    email: info@yurdtech.az
+  - name: Meiksense
+    email: info@meiksense.com
 
 keywords:
   - tasks

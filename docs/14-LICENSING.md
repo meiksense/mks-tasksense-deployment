@@ -26,7 +26,7 @@ feature behind the licence — only those two numbers.
 
 ## Getting one
 
-Email **info@yurdtech.az** with the organisation the licence is for and how
+Email **info@meiksense.com** with the organisation the licence is for and how
 many people will have accounts. You will receive a single line:
 
 ```
@@ -87,7 +87,7 @@ your integrations are untouched and fully accessible — an expired licence is a
 billing state, not a kill switch.
 
 Renewals are a new key for the same `.env` line. Email
-**info@yurdtech.az** before the date on the key.
+**info@meiksense.com** before the date on the key.
 
 ## Going over the seat count
 
