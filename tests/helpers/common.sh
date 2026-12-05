@@ -69,11 +69,14 @@ DOCKERFILE
 # pull with: tests that need it skip rather than reach a registry they cannot
 # read. The version is the one compose/.env.example pins; TASKSENSE_TEST_IMAGE
 # points at another build (a local one, say) instead.
-app_test_image_name() { printf '%s' "${TASKSENSE_TEST_IMAGE:-ghcr.io/meiksense/mks-tasksense:$(example_version)}"; }
+app_test_image_name() { printf '%s' "${TASKSENSE_TEST_IMAGE:-registry.meiksense.com/tasksense/mks-tasksense:$(example_version)}"; }
 app_test_image() {
   local image; image="$(app_test_image_name)"
   if docker image inspect "${image}" >/dev/null 2>&1; then printf '%s' "${image}"; return 0; fi
-  [ -n "${GHCR_TOKEN:-}" ] || return 1
+  [ -n "${REGISTRY_USERNAME:-}" ] && [ -n "${REGISTRY_TOKEN:-}" ] || return 1
+  # Signed in here too, so a local run needs only the two variables. The
+  # username is a robot account (robot$…): kept in a quoted variable.
+  printf '%s' "${REGISTRY_TOKEN}" | docker login "${image%%/*}" -u "${REGISTRY_USERNAME}" --password-stdin >/dev/null 2>&1 || return 1
   docker pull -q "${image}" >/dev/null 2>&1 || return 1
   printf '%s' "${image}"
 }
@@ -130,7 +133,7 @@ fixture_env() {
 #
 # Exports what the fakes read: FAKE_LOG (one line per docker call, its full
 # argv — what `ps` would show), FAKE_REAL_DOCKER (the real CLI, for `compose
-# config`, which needs no daemon), HOME (with a stored ghcr.io credential, so
+# config`, which needs no daemon), HOME (with a stored registry.meiksense.com credential, so
 # registry sign-in stays quiet), and the scripts' ASCII marks so assertions do
 # not depend on the locale.
 sandbox() {
@@ -143,7 +146,7 @@ sandbox() {
   cp "${HELPERS}/fake-docker.sh" "${dir}/bin/docker"
   cp "${HELPERS}/fake-curl.sh" "${dir}/bin/curl"
   chmod +x "${dir}/bin/docker" "${dir}/bin/curl"
-  printf '{"auths":{"ghcr.io":{"auth":"bWVpa3NlbnNlOnRva2Vu"}}}' > "${dir}/home/.docker/config.json"
+  printf '{"auths":{"registry.meiksense.com":{"auth":"cm9ib3QkZXhhbXBsZS1jb3JwOnRva2Vu"}}}' > "${dir}/home/.docker/config.json"
   # The real CLI finds its compose plugin under ~/.docker on Docker Desktop;
   # a new HOME would hide it from `compose config`.
   [ -d "${HOME}/.docker/cli-plugins" ] && ln -s "${HOME}/.docker/cli-plugins" "${dir}/home/.docker/cli-plugins"

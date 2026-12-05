@@ -39,7 +39,7 @@ render() {  # render <image> <env…>
     . scripts/ui.sh
     ui_banner "not installed on this host"
     ui_text "Tests the answers against your real directory — before installing."
-    ok "signed in to ghcr.io"
+    ok "signed in to registry.meiksense.com"
   ' 2>&1
 }
 

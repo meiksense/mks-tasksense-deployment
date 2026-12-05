@@ -55,17 +55,17 @@ for image in debian:12 redhat/ubi9-minimal; do
     registry_host >/dev/null
     health_url >/dev/null
     running_version >/dev/null
-    have_registry_login ghcr.io || true
+    have_registry_login "${REGISTRY_HOST}" || true
   ' >/dev/null 2>&1
   report "the helpers the installer calls before .env exists" "$?"
 
   # registry_host has to reach its default rather than dying on the way.
   actual="$(docker run --rm -v "${ROOT}:/w:ro" -w /w "${image}" /bin/bash -c '
     set -euo pipefail; . scripts/lib.sh; registry_host' 2>/dev/null)"
-  if [ "${actual}" = "ghcr.io" ]; then
-    printf '  \033[32m✓\033[0m registry defaults to ghcr.io\n'; PASS=$((PASS + 1))
+  if [ "${actual}" = "registry.meiksense.com" ]; then
+    printf '  \033[32m✓\033[0m registry defaults to registry.meiksense.com\n'; PASS=$((PASS + 1))
   else
-    printf '  \033[31m✗\033[0m registry defaults to ghcr.io — got [%s]\n' "${actual}"; FAIL=$((FAIL + 1))
+    printf '  \033[31m✗\033[0m registry defaults to registry.meiksense.com — got [%s]\n' "${actual}"; FAIL=$((FAIL + 1))
   fi
 
   # And the entry point itself answers instead of dying without a word.

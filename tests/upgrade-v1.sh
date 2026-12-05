@@ -153,7 +153,7 @@ contains "labelled with its version" "\"version\": \"1.1.6\"" "$(tar xzOf "${B}"
 check "holding its configuration" "${ORIGINAL}" "$(tar xzOf "${B}" ./env 2>/dev/null)"
 
 # The order: nothing writes to MongoDB from the moment it is dumped.
-before "the new images are fetched while the previous version still serves" "^image inspect ghcr.io/meiksense/mks-tasksense:${V2}" "^stop -t 45 tasksense-app"
+before "the new images are fetched while the previous version still serves" "^image inspect registry.meiksense.com/tasksense/mks-tasksense:${V2}" "^stop -t 45 tasksense-app"
 before "its app is stopped before its database is dumped" "^stop -t 45 tasksense-app" "mongodump"
 before "and its sync worker" "^stop -t 45 tasksense-sync" "mongodump"
 before "the dump comes before the new schema" "mongodump" "run --rm -T migrate$"

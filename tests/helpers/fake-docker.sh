@@ -185,7 +185,7 @@ case "${1:-}" in
       *postgres*) echo "Loaded image: postgres:17-alpine" ;;
       *caddy*) echo "Loaded image: caddy:2.10-alpine" ;;
       *redis*) echo "Loaded image: redis:7-alpine" ;;
-      *) echo "Loaded image: ghcr.io/meiksense/mks-tasksense:${FAKE_LOADED_VERSION:-1.1.0}" ;;
+      *) echo "Loaded image: registry.meiksense.com/tasksense/mks-tasksense:${FAKE_LOADED_VERSION:-1.1.0}" ;;
     esac ;;
   exec)
     case "$*" in

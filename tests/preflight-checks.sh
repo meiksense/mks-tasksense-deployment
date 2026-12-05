@@ -74,7 +74,7 @@ run_preflight
 check "the example, filled in, has no blocking problem" "" "$(blockers)"
 contains "it checks the compose file with this configuration" "docker-compose.yml is valid" "${OUT}"
 contains "and names the bundled database" "+ bundled PostgreSQL (postgres:17-alpine), database tasksense, role tasksense" "${OUT}"
-contains "and the image" "+ application: ghcr.io/meiksense/mks-tasksense:$(example_version)" "${OUT}"
+contains "and the image" "+ application: registry.meiksense.com/tasksense/mks-tasksense:$(example_version)" "${OUT}"
 contains "and the connection budget" "connection budget" "${OUT}"
 lacks "and has nothing to say about the API reference" "! the API reference" "${OUT}"
 lacks "or sessions" "! SESSION_TTL_HOURS" "${OUT}"

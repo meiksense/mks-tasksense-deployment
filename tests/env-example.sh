@@ -18,8 +18,8 @@
 # only at the connection, which is a different message.
 #
 # It needs that image, and skips loudly rather than quietly when it is not here
-# and there is no GHCR_TOKEN to pull it with — a credential-gated test that
-# silently passes is worse than no test.
+# and there is no REGISTRY_USERNAME + REGISTRY_TOKEN to pull it with — a
+# credential-gated test that silently passes is worse than no test.
 
 set -uo pipefail
 
@@ -30,8 +30,8 @@ docker_usable || skip "no container daemon"
 
 printf '\n.env.example against the application it configures\n\n'
 
-IMAGE="$(app_test_image)" || skip "$(app_test_image_name) is not on this host and GHCR_TOKEN is not set.
-  Sign in and set GHCR_TOKEN, or point at another build:  TASKSENSE_TEST_IMAGE=... tests/env-example.sh"
+IMAGE="$(app_test_image)" || skip "$(app_test_image_name) is not on this host and REGISTRY_USERNAME / REGISTRY_TOKEN are not set.
+  Set both (a pull-only robot account), or point at another build:  TASKSENSE_TEST_IMAGE=... tests/env-example.sh"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT

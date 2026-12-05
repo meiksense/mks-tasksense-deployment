@@ -112,7 +112,7 @@ check "the bundled role and database default to tasksense" "tasksense tasksense"
 fixture_env "${WORK}/worker.env" "COMPOSE_PROFILES=bundled-postgres, import-worker"
 check "profiles tolerate a space after the comma" "yes" \
   "$(lib "${WORK}/worker.env" 'import_worker_enabled && echo yes || echo no')"
-check "the configured images" "ghcr.io/meiksense/mks-tasksense:$(example_version) postgres:17-alpine mongo:7" \
+check "the configured images" "registry.meiksense.com/tasksense/mks-tasksense:$(example_version) postgres:17-alpine mongo:7" \
   "$(lib "${WORK}/filled.env" 'echo "$(app_image) $(postgres_image) $(mongo_image)"')"
 check "memory sizes" "6144 1536 2048" "$(lib /dev/null 'echo "$(size_to_mb 6g) $(size_to_mb 1536mb) $(size_to_mb 2G)"')"
 

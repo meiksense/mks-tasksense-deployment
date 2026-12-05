@@ -10,7 +10,8 @@
 # no network. Then the ones that need a container daemon and cached images
 # (bash:5, debian:12, redhat/ubi9-minimal, postgres:17-alpine), which skip
 # themselves where they cannot run. Two need the application image and skip without it and
-# without GHCR_TOKEN (TASKSENSE_TEST_IMAGE=… points them at another build).
+# without REGISTRY_USERNAME + REGISTRY_TOKEN (TASKSENSE_TEST_IMAGE=… points them at another
+# build).
 
 set -uo pipefail
 
@@ -63,7 +64,7 @@ run "renderer" ./tests/wizard-render.sh
 run "stale volume" ./tests/stale-volume.sh
 run "flow" ./tests/wizard-flow.sh
 
-# The application image (or GHCR_TOKEN to pull it).
+# The application image (or REGISTRY_USERNAME + REGISTRY_TOKEN to pull it).
 run ".env.example" ./tests/env-example.sh
 run "database url" ./tests/database-url.sh
 
