@@ -26,7 +26,7 @@ first, and section 7a below.
 | Platform | **Docker Compose** on one Linux VM · **Helm** on Kubernetes 1.27+ / OpenShift 4.12+ | Same image, same features. Compose is simpler to operate and restore; choose Helm because you already run a cluster ([00-OVERVIEW](00-OVERVIEW.md#choosing-a-platform)). |
 | Database | Bundled PostgreSQL 17 (Compose only) · your own PostgreSQL 17 | For production, your own, with a standby ([16](16-EXTERNAL-DATABASES.md)). Bundled is fine for a pilot and small installations. Helm bundles none. |
 | API processes | One · several, 2–20 (no Redis; Helm: `ReadWriteMany` storage or attachments in object storage) | One up to profile L; several from XL ([11-SIZING](11-SIZING.md), [15](15-SCALING-AND-HA.md)). |
-| Software delivery | Pull from `ghcr.io` · mirror into Harbor/Nexus · offline bundle | [13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md) |
+| Software delivery | Pull from `registry.meiksense.com` · mirror into Harbor/Nexus · offline bundle | [13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md) |
 | Coming from the previous version | A: in place · B: side by side · C: fresh install + Jira re-sync | [08-UPGRADE › Which way](08-UPGRADE.md#which-way-a-b-or-c). An installation that uses the service desk, ITSM or ITAM stays on the previous version for now ([what is not in TaskSense 1.1.0](08-UPGRADE.md#what-is-not-in-tasksense-110)). |
 | Jira | Two-way sync and migrations over the API · none | Being ported; the release notes of your version say what is there. The Jira site-backup (`entities.xml`) import is not yet available in 1.1.0. |
 | AI features | Off · internal model gateway | Off unless a pilot is approved. Tool-using execution is not available in any case. |
@@ -78,7 +78,7 @@ place of the application on `BIND_ADDRESS:HTTP_PORT`.
 | O11 | Backup target (NFS 2049, SMB 445, or S3 443) | as applicable | `backup.sh` output | Compose |
 | O12 | Log collector / SIEM | as applicable | Shipping container logs | Recommended |
 | O13 | Internal registry (Harbor / Nexus) | 443/tcp | Image pulls | If mirrored |
-| O14 | `ghcr.io`, `pkg-containers.githubusercontent.com`, `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` | 443/tcp | Image pulls — **install and upgrade windows only**; none with a mirror or the offline bundle | If pulling directly |
+| O14 | `registry.meiksense.com`, `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` | 443/tcp | Image pulls — **install and upgrade windows only**; none with a mirror or the offline bundle | If pulling directly |
 | O15 | Your Jira Cloud site (`<site>.atlassian.net`, Confluence included) | 443/tcp | Jira and Confluence sync: migrations, and the two-way sync reading and writing issues and comments and registering the webhook. **From the sync worker** (on by default), or from the API when `JIRA_SYNC_RUNNER=inline`. Add the host to `EGRESS_ALLOWLIST` ([17](17-ENVIRONMENT.md#12-security-switches)) | If Jira sync |
 
 On Kubernetes, express O1–O13 and O15 as the chart's NetworkPolicy egress
@@ -283,7 +283,7 @@ it ([08-UPGRADE › The import](08-UPGRADE.md#the-import)).
 
 In every case:
 
-- [ ] Read-only registry token received from Meiksense (username `meiksense`)
+- [ ] Pull-only registry robot account received from Meiksense (username `robot$<customer>` + token)
 - [ ] `cosign` installed where artefacts are verified
 - [ ] cosign key fingerprint compared out-of-band with Meiksense
 
@@ -301,7 +301,7 @@ In every case:
 | OIDC client, MFA policy | | | | **R** | | A | | |
 | PostgreSQL database, account, extensions, session-mode pooling, TLS, standby, backups | | | | | **R** | | | advises |
 | The previous version's MongoDB access for the upgrade import | | R | | | **R** | | C | advises |
-| Registry token, licence key | | | | | | | C | **R** |
+| Registry robot account, licence key | | | | | | | C | **R** |
 | `.env` / values, install, first admin | C | | | | | | **R** | supports |
 | Backups, restore rehearsal | **R** | | | | R | A | C | supports |
 | Security review, pentest | | | | | | **R** | C | answers questions |
@@ -343,7 +343,7 @@ To agree in the kick-off meeting. The right-hand column is for your values.
 | Network | Ingress 443; egress per section 2; Helm NetworkPolicy | Default-deny egress | egress list approved ☐ · NetworkPolicy ☐ |
 | API processes | 1 · 2–20 (no Redis; Helm: `ReadWriteMany` or object storage; Compose: one host, `replicas` profile) | 1 up to profile L; several from XL | ☐ 1 ☐ ____ · connection budget checked ☐ |
 | Upgrades | Stop–migrate–start (default) · rolling, Helm only, for releases marked rolling-safe | Stop–migrate–start in a change window | ☐ change window ☐ rolling where safe |
-| Registry / air-gap | `ghcr.io` read-only token · Harbor mirror · offline bundle; cosign | Harbor mirror | ☐ ghcr.io ☐ Harbor: ______ ☐ offline · cosign ☐ |
+| Registry / air-gap | `registry.meiksense.com` pull-only robot account · Harbor mirror · offline bundle; cosign | Harbor mirror | ☐ registry.meiksense.com ☐ Harbor: ______ ☐ offline · cosign ☐ |
 | Licence | `LICENSE_KEY`: organisation, seats, expiry | | seats __ · expiry ______ |
 | Support and SLA | Channel, response times (critical / high / medium), release cadence, vulnerability notice | | channel: ______ · SLA: ______ |
 | Pentest / audit | Your pentest environment and window; third-party report | | date: ______ · report: ☐ yes ☐ no |

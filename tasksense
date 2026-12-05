@@ -182,7 +182,7 @@ doc_index() {
   ${C_BOLD}Start here${C_OFF}
     docs/00-OVERVIEW.md          what this is, and what to decide before you start
     docs/11-SIZING.md            CPU, memory and disk for your number of users
-    docs/13-REGISTRY-ACCESS.md   getting the image: token, mirror, or archive
+    docs/13-REGISTRY-ACCESS.md   getting the image: robot account, mirror, or archive
     docs/14-LICENSING.md         what the licence key does, and what it does not
     docs/18-PRE-INSTALL-CHECKLIST.md  firewall, DNS, TLS, accounts — before the change window
 

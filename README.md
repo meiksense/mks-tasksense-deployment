@@ -9,7 +9,7 @@ TaskSense is a task-intelligence platform — boards, sprints, backlog, a docs
 knowledge base, automation, reporting and optional AI agents, with a
 Jira-compatible API. This repository is the **deployment surface only**: there
 is no application source here. The image is pre-built, signed and versioned,
-and you pull it from our private registry with a read-only token.
+and you pull it from our private registry with a pull-only robot account.
 
 **TaskSense 1.1.0** runs on **Go and PostgreSQL 17** (the previous version ran
 on Node.js and MongoDB). The web interface, the API and sign-in are unchanged.
@@ -70,14 +70,15 @@ Before installing, start with [docs/18-PRE-INSTALL-CHECKLIST.md](docs/18-PRE-INS
 > Or run `./tasksense`, which asks the questions and does all of this.
 
 ```bash
-# 0. Requirements: Docker 24+ and Docker Compose v2.20+, and the registry token we gave you.
+# 0. Requirements: Docker 24+ and Docker Compose v2.20+, and the registry robot account (username + token) we gave you.
 
 # 1. Get the deployment files
 git clone https://github.com/meiksense/mks-tasksense-deployment.git
 cd mks-tasksense-deployment
 
-# 2. Log in to the private registry (one time). The username is always "meiksense".
-echo '<TOKEN>' | docker login ghcr.io -u meiksense --password-stdin
+# 2. Log in to the private registry (one time) with your robot account.
+#    Single quotes: the $ is part of the username.
+echo '<TOKEN>' | docker login registry.meiksense.com -u 'robot$example-corp' --password-stdin
 #    → Login Succeeded
 
 # 3. Create the configuration
@@ -114,13 +115,13 @@ backups ([docs/07-BACKUP-DR.md](docs/07-BACKUP-DR.md)).
 > values reference: **[docs/02-INSTALL-KUBERNETES.md](docs/02-INSTALL-KUBERNETES.md)**.
 
 ```bash
-# 0. Requirements: kubectl + Helm 3.14+, a cluster, a PostgreSQL 17 you run, and the registry token.
+# 0. Requirements: kubectl + Helm 3.14+, a cluster, a PostgreSQL 17 you run, and the registry robot account.
 #    The database: docs/16-EXTERNAL-DATABASES.md — three extensions, session-mode connections only.
 
-# 1. Namespace + image pull secret (same token as Option A)
+# 1. Namespace + image pull secret (same robot account as Option A)
 kubectl create namespace tasksense
-kubectl -n tasksense create secret docker-registry ghcr \
-  --docker-server=ghcr.io --docker-username=meiksense --docker-password='<TOKEN>'
+kubectl -n tasksense create secret docker-registry meiksense-registry \
+  --docker-server=registry.meiksense.com --docker-username='robot$example-corp' --docker-password='<TOKEN>'
 
 # 2. The secrets, as one Kubernetes Secret (or from Vault / External Secrets)
 kubectl -n tasksense create secret generic tasksense-secrets \
@@ -145,8 +146,8 @@ config:
 EOF
 
 # 5. Install from the OCI registry (migrations run first, as a hook Job)
-echo '<TOKEN>' | helm registry login ghcr.io -u meiksense --password-stdin
-helm install tasksense oci://ghcr.io/meiksense/charts/tasksense \
+echo '<TOKEN>' | helm registry login registry.meiksense.com -u 'robot$example-corp' --password-stdin
+helm install tasksense oci://registry.meiksense.com/tasksense/charts/tasksense \
   --version 1.1.0 -n tasksense -f my-values.yaml --wait --timeout 15m
 #    → STATUS: deployed
 
@@ -192,15 +193,15 @@ up either kind. Full guide: [docs/16-EXTERNAL-DATABASES.md](docs/16-EXTERNAL-DAT
 
 | Your servers can… | Use | |
 | --- | --- | --- |
-| reach `ghcr.io` during installs | `docker login` / `helm registry login` with the token | [13 › Pulling directly](docs/13-REGISTRY-ACCESS.md#pulling-directly) |
+| reach `registry.meiksense.com` during installs | `docker login` / `helm registry login` with the robot account | [13 › Pulling directly](docs/13-REGISTRY-ACCESS.md#pulling-directly) |
 | reach only your Harbor / Nexus / Artifactory | `./scripts/load-images.sh --registry harbor.corp.internal/tasksense --version 1.1.0` | [13 › Mirroring](docs/13-REGISTRY-ACCESS.md#mirroring-into-your-own-registry) |
-| reach nothing | the offline bundle: `oras pull ghcr.io/meiksense/mks-tasksense-offline:1.1.0`, `verify-signature.sh`, carry in, `install.sh --offline` | [13 › Air-gapped](docs/13-REGISTRY-ACCESS.md#no-route-out-air-gapped) |
+| reach nothing | the offline bundle: `oras pull registry.meiksense.com/tasksense/mks-tasksense-offline:1.1.0`, `verify-signature.sh`, carry in, `install.sh --offline` | [13 › Air-gapped](docs/13-REGISTRY-ACCESS.md#no-route-out-air-gapped) |
 
-The registry token is read-only and per customer (username always
-`meiksense`). The offline bundle — deployment files, the TaskSense and
+The robot account is pull-only and per customer: a username of the form
+`robot$<customer>` (single-quote it in commands) and a token. The offline bundle — deployment files, the TaskSense and
 `postgres:17-alpine` images (and `mongo:7`, for the upgrade import from the previous version),
 checksums, cosign signature, SBOM and Trivy report — is private and pulled
-with the same token. The public
+with the same robot account. The public
 [Releases](https://github.com/meiksense/mks-tasksense-deployment/releases) page
 carries only the deployment files (`mks-tasksense-deployment-<version>.tar.gz`),
 the chart (`tasksense-<version>.tgz`), `SHA256SUMS`, `SHA256SUMS.sig` and
@@ -209,7 +210,7 @@ the chart (`tasksense-<version>.tgz`), `SHA256SUMS`, `SHA256SUMS.sig` and
 Verify before installing — the script fails closed without cosign:
 
 ```bash
-cosign verify --key cosign.pub ghcr.io/meiksense/mks-tasksense:1.1.0
+cosign verify --key cosign.pub registry.meiksense.com/tasksense/mks-tasksense:1.1.0
 ./scripts/verify-signature.sh tasksense-onprem-1.1.0.tar.gz
 ```
 
@@ -248,7 +249,7 @@ PostgreSQL and attachments take the rest. Sizing:
 | [10-TROUBLESHOOTING](docs/10-TROUBLESHOOTING.md) | debugging a broken install |
 | [11-SIZING](docs/11-SIZING.md) | working out CPU, memory and disk |
 | [12-AI-MODELS](docs/12-AI-MODELS.md) | connecting an internal language model |
-| [13-REGISTRY-ACCESS](docs/13-REGISTRY-ACCESS.md) | handling the registry token, a mirror or an air-gap |
+| [13-REGISTRY-ACCESS](docs/13-REGISTRY-ACCESS.md) | handling the registry robot account, a mirror or an air-gap |
 | [14-LICENSING](docs/14-LICENSING.md) | asking what the licence key does |
 | [15-SCALING-AND-HA](docs/15-SCALING-AND-HA.md) | asking "can we run two?" — and what HA means here |
 | [16-EXTERNAL-DATABASES](docs/16-EXTERNAL-DATABASES.md) | connecting your own PostgreSQL |
@@ -265,7 +266,7 @@ PostgreSQL and attachments take the rest. Sizing:
 | [`compose/docker-compose.yml`](compose/docker-compose.yml) | **Option A** — the stack: `app`, one-shot `migrate`, bundled `postgres`, optional `worker` and `sync` (profiles) |
 | [`compose/.env.example`](compose/.env.example) | Option A configuration template — copy to `compose/.env`. **The only file you edit.** |
 | [`compose/certs/`](compose/certs/) | Your CA bundle; mounted read-only at `/certs` in every container |
-| [`helm/tasksense/`](helm/tasksense/) | **Option B** — the Helm chart, also published at `oci://ghcr.io/meiksense/charts/tasksense` |
+| [`helm/tasksense/`](helm/tasksense/) | **Option B** — the Helm chart, also published at `oci://registry.meiksense.com/tasksense/charts/tasksense` |
 | [`scripts/`](scripts/) | `preflight`, `install`, `upgrade`, `rollback`, `backup`, `restore`, `import-v1`, `load-images`, `verify-signature`, `collect-diagnostics`, `helm-airgap-bundle` / `-load` |
 | [`examples/nginx.conf`](examples/nginx.conf), [`examples/Caddyfile`](examples/Caddyfile) | Reverse-proxy configurations: streams, uploads, keep-alive, safe logging |
 | [`examples/prometheus-alerts.yaml`](examples/prometheus-alerts.yaml) | Alert rules for Compose and Kubernetes |

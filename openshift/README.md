@@ -7,13 +7,13 @@ There are no separate OpenShift manifests: OpenShift uses the Helm chart in
 
 ```bash
 oc new-project tasksense
-oc create secret docker-registry ghcr -n tasksense \
-  --docker-server=ghcr.io --docker-username=meiksense \
-  --docker-password="$TASKSENSE_REGISTRY_TOKEN"
+oc create secret docker-registry meiksense-registry -n tasksense \
+  --docker-server=registry.meiksense.com --docker-username='robot$example-corp' \
+  --docker-password="$TASKSENSE_REGISTRY_TOKEN"     # your robot account, in single quotes
 oc create secret generic tasksense-secrets -n tasksense \
   --from-env-file=tasksense-secrets.env          # DATABASE_URL, STORAGE_SECRET, …
 
-helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.1.0 \
+helm install tasksense oci://registry.meiksense.com/tasksense/charts/tasksense --version 1.1.0 \
   -n tasksense \
   -f ../helm/tasksense/values-openshift.yaml \
   -f my-values.yaml \

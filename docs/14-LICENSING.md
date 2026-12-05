@@ -146,6 +146,6 @@ No. Nothing in a running installation contacts us, licence included — see
 No, and this follows from the above: an instance that never calls us cannot be
 told anything. A licence is good until the date inside it.
 
-**Is the registry token the same thing?**
-No. The token controls *downloading the image*; the licence controls the two
+**Is the registry robot account the same thing?**
+No. The robot account controls *downloading the image*; the licence controls the two
 limits. They are independent — see `docs/13-REGISTRY-ACCESS.md`.

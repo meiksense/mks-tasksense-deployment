@@ -29,7 +29,7 @@ formats are unchanged; what changed for a reviewer is below.
 
 ## What runs, and where it can reach
 
-Every TaskSense process is the same image, `ghcr.io/meiksense/mks-tasksense`,
+Every TaskSense process is the same image, `registry.meiksense.com/tasksense/mks-tasksense`,
 running the same program, `tasksense-worker`; `WORKER_ROLE` decides what it
 does.
 
@@ -65,7 +65,7 @@ The image has no shell, so it cannot be searched from inside. To read the web
 bundle, copy it out:
 
 ```bash
-id=$(docker create ghcr.io/meiksense/mks-tasksense:1.1.0)
+id=$(docker create registry.meiksense.com/tasksense/mks-tasksense:1.1.0)
 docker cp "$id":/app/web ./tasksense-web && docker rm "$id"
 grep -ohrE "https://[a-zA-Z0-9._-]+" ./tasksense-web | sort -u
 ```
@@ -411,12 +411,12 @@ That is deliberate. The tools in the image run by name, for example
 | Vulnerability scan | Trivy, fixable CRITICAL and HIGH findings, `trivy-report.json` in the offline bundle. It reports rather than blocks the release; re-scan in your registry and gate on it if your policy requires. |
 
 ```bash
-cosign verify --key cosign.pub ghcr.io/meiksense/mks-tasksense:1.1.0
+cosign verify --key cosign.pub registry.meiksense.com/tasksense/mks-tasksense:1.1.0
 ./scripts/verify-signature.sh tasksense-onprem-1.1.0.tar.gz
 ```
 
 The image and the bundle are private in the registry; access is a per-customer,
-read-only token that can be revoked at any time
+pull-only robot account whose token can be revoked at any time
 ([13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md)).
 
 ---

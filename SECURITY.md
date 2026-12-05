@@ -51,9 +51,9 @@ from 1.1.0 on, skipping minor versions is supported.
 
 | | Where |
 | --- | --- |
-| Signed image (cosign), linux/amd64 + linux/arm64 | `ghcr.io/meiksense/mks-tasksense:<version>` — private, read-only token |
-| Signed Helm chart (cosign) | `oci://ghcr.io/meiksense/charts/tasksense` — private, same token |
-| Offline bundle, its `SHA256SUMS` signed with cosign | `ghcr.io/meiksense/mks-tasksense-offline:<version>` — private, same token |
+| Signed image (cosign), linux/amd64 + linux/arm64 | `registry.meiksense.com/tasksense/mks-tasksense:<version>` — private, a pull-only robot account per customer |
+| Signed Helm chart (cosign) | `oci://registry.meiksense.com/tasksense/charts/tasksense` — private, same robot account |
+| Offline bundle, its `SHA256SUMS` signed with cosign | `registry.meiksense.com/tasksense/mks-tasksense-offline:<version>` — private, same robot account |
 | SBOM (CycloneDX) — `sbom.cdx.json` | in the offline bundle; also an attestation on the image, beside the build provenance |
 | Trivy scan of fixable CRITICAL and HIGH findings — `trivy-report.json` | in the offline bundle. It reports rather than blocks; re-scan in your registry and gate on it if your policy requires |
 | Deployment files, chart, `SHA256SUMS`, `SHA256SUMS.sig`, `cosign.pub` | the public [Releases](https://github.com/meiksense/mks-tasksense-deployment/releases) page |
@@ -61,8 +61,8 @@ from 1.1.0 on, skipping minor versions is supported.
 Verify before installing:
 
 ```bash
-cosign verify --key cosign.pub ghcr.io/meiksense/mks-tasksense:<version>
-cosign verify --key cosign.pub ghcr.io/meiksense/charts/tasksense:<version>
+cosign verify --key cosign.pub registry.meiksense.com/tasksense/mks-tasksense:<version>
+cosign verify --key cosign.pub registry.meiksense.com/tasksense/charts/tasksense:<version>
 ./scripts/verify-signature.sh tasksense-onprem-<version>.tar.gz
 ```
 

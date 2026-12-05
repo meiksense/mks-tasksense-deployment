@@ -14,7 +14,7 @@ for what differs.
 | Storage | A storage class for the data volume (ReadWriteOnce; **ReadWriteMany** for the import worker, and for more than one API pod unless attachments live in an object store) |
 | Redis | **Not used by TaskSense.** The `redis.*` values are kept exactly as in the previous version (Node.js + MongoDB), for a possible later use; leave them empty |
 | Ingress | An ingress controller (ingress-nginx or F5 NGINX get their annotations automatically) |
-| Registry | A read-only registry token from us, or your own mirror — [13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md) |
+| Registry | A pull-only robot account from us (username + token), or your own mirror — [13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md) |
 | TaskSense | 1.1.0 or newer (chart `tasksense` 1.1.0) |
 
 > **Upgrading a release of the previous version (Node.js + MongoDB)?** It is
@@ -91,9 +91,9 @@ The steps assume namespace `tasksense` and release name `tasksense`. Replace
 ```bash
 kubectl create namespace tasksense
 
-kubectl create secret docker-registry ghcr -n tasksense \
-  --docker-server=ghcr.io \
-  --docker-username=meiksense \
+kubectl create secret docker-registry meiksense-registry -n tasksense \
+  --docker-server=registry.meiksense.com \
+  --docker-username='robot$example-corp' \
   --docker-password="$TASKSENSE_REGISTRY_TOKEN"
 ```
 
@@ -101,18 +101,19 @@ Expected:
 
 ```
 namespace/tasksense created
-secret/ghcr created
+secret/meiksense-registry created
 ```
 
-The username is `meiksense` — the account the token belongs to, not yours.
-The token is read-only and issued per customer; no token yet, ask
-**info@meiksense.com**. The chart expects the secret to be named `ghcr` by
-default (`imagePullSecrets`). From your own mirror, see [Air-gapped](#air-gapped-install).
+The username is your robot account, `robot$<customer>`, exactly as we sent it
+— in **single quotes**, so the shell leaves the `$` alone. The account is
+pull-only and issued per customer; none yet, ask **info@meiksense.com**
+([13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md)). The chart expects the secret to
+be named `meiksense-registry` by default (`imagePullSecrets`). From your own mirror, see [Air-gapped](#air-gapped-install).
 
 To pull the chart itself from the OCI registry, sign Helm in once:
 
 ```bash
-echo "$TASKSENSE_REGISTRY_TOKEN" | helm registry login ghcr.io -u meiksense --password-stdin
+echo "$TASKSENSE_REGISTRY_TOKEN" | helm registry login registry.meiksense.com -u 'robot$example-corp' --password-stdin
 ```
 
 Expected: `Login Succeeded`.
@@ -234,7 +235,7 @@ explanations, in `helm/tasksense/values.yaml`.
 ### Step 4 — Render it first
 
 ```bash
-helm template tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.1.0 \
+helm template tasksense oci://registry.meiksense.com/tasksense/charts/tasksense --version 1.1.0 \
   -n tasksense -f my-values.yaml > /tmp/tasksense-rendered.yaml && echo rendered
 ```
 
@@ -259,7 +260,7 @@ something broken, and names the value to change. Among them:
 ### Step 5 — Install
 
 ```bash
-helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.1.0 \
+helm install tasksense oci://registry.meiksense.com/tasksense/charts/tasksense --version 1.1.0 \
   -n tasksense -f my-values.yaml --wait --timeout 2h
 ```
 
@@ -280,7 +281,7 @@ TEST SUITE: None
 NOTES:
 TaskSense 1.1.0 — chart 1.1.0, release tasksense (revision 1) in tasksense.
 
-  image        ghcr.io/meiksense/mks-tasksense:1.1.0
+  image        registry.meiksense.com/tasksense/mks-tasksense:1.1.0
   ...
 ```
 
@@ -613,7 +614,7 @@ MongoDB to PostgreSQL: [08-UPGRADE › In place on Kubernetes and OpenShift](08-
    versions (it drops every default the new chart adds):
 
    ```bash
-   helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.2.0 \
+   helm upgrade tasksense oci://registry.meiksense.com/tasksense/charts/tasksense --version 1.2.0 \
      -n tasksense -f my-values.yaml --wait --timeout 2h
    ```
 
@@ -672,7 +673,7 @@ untouched MongoDB:
 ## Air-gapped install
 
 On a machine with internet access, from a checkout of this repository at the
-release tag, signed in to `ghcr.io`:
+release tag, signed in to `registry.meiksense.com`:
 
 ```bash
 scripts/helm-airgap-bundle.sh --version 1.1.0
@@ -698,7 +699,7 @@ cd tasksense-bundle
 Expected: every checksum `OK`, then
 
 ```
-  ghcr.io/meiksense/mks-tasksense:1.1.0 -> harbor.corp.internal/meiksense/mks-tasksense:1.1.0
+  registry.meiksense.com/tasksense/mks-tasksense:1.1.0 -> harbor.corp.internal/tasksense/mks-tasksense:1.1.0
   postgres:17-alpine -> harbor.corp.internal/library/postgres:17-alpine
 ```
 
@@ -739,7 +740,7 @@ printed.
 | Live updates stop, scheduled jobs misbehave, `prepared statement … already exists` | PgBouncer in `transaction` or `statement` mode | Connect directly or through PgBouncer in `session` mode ([16](16-EXTERNAL-DATABASES.md#connection-pooling-and-pgbouncer)) |
 | `sorry, too many clients already` | API pods × (`config.database.maxConns` + 7), plus the workers, above `max_connections` | Lower `maxConns` or raise `max_connections` ([16](16-EXTERNAL-DATABASES.md#the-connection-budget)) |
 | Pod `CrashLoopBackOff` on a fresh database | The migration hook never ran — the manifests were applied without Helm hooks (`helm template \| kubectl apply`, a GitOps tool that drops hooks) | Install with `helm`, let your GitOps tool run the hook (Argo CD maps it to PreSync), or set `migrations.enabled=false` so the API migrates at start (`MIGRATE_ON_START=true`) |
-| `ImagePullBackOff` | Pull secret missing / wrong server | `kubectl -n tasksense get secret ghcr`; with a mirror, `imagePullSecrets` and `global.imageRegistry` |
+| `ImagePullBackOff` | Pull secret missing / wrong server or username | `kubectl -n tasksense get secret meiksense-registry`; with a mirror, `imagePullSecrets` and `global.imageRegistry` |
 | A large upload fails at once with 413 | The ingress rejects the body | Check `kubectl get ingress tasksense-upload -o yaml` exists and its controller honours the annotations; `ingress.uploadMaxBody` |
 | Live updates arrive late or the UI says "reconnecting" | The stream is buffered or cut | `tasksense-stream` Ingress present? Another proxy (WAF, F5) in front also needs buffering off and a 24h timeout |
 | Worker never starts: `Multi-Attach error` / pod `Pending` | Volume is not really ReadWriteMany | Use an RWX storage class |
@@ -841,9 +842,9 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | `networkPolicy.enabled` / `egressCIDRs` / `extraEgress` / `ingressNamespaceSelectors` | `false` / `[]` / `[]` / `[]` | PostgreSQL (5432) goes in `egressCIDRs` or `extraEgress` |
 | `networkPolicy.redis.*` | as in the previous version | Rendered only with Redis configured; not needed by TaskSense |
 | `global.imageRegistry` | `""` | Mirror host for every image |
-| `image.repository` / `tag` / `digest` | `ghcr.io/meiksense/mks-tasksense` / appVersion / `""` | |
-| `imagePullSecrets` | `[ghcr]` | |
-| `imageCredentials.create` / `registry` / `username` / `password` | `false` / `ghcr.io` / `meiksense` / `""` | Chart-rendered pull secret |
+| `image.repository` / `tag` / `digest` | `registry.meiksense.com/tasksense/mks-tasksense` / appVersion / `""` | |
+| `imagePullSecrets` | `[meiksense-registry]` | |
+| `imageCredentials.create` / `registry` / `username` / `password` | `false` / `registry.meiksense.com` / `""` / `""` | Chart-rendered pull secret; `username` (your robot account) is required with `create: true` |
 | `openshift.enabled` | `""` (detect) | Force the OpenShift posture |
 | `podSecurityContext` | `{}` | Kubernetes uid/fsGroup overrides |
 
@@ -866,7 +867,7 @@ attachments and dumps outlive an accidental uninstall. To remove everything:
 
 ```bash
 kubectl -n tasksense delete pvc tasksense-data tasksense-backups
-kubectl -n tasksense delete secret ghcr tasksense-secrets
+kubectl -n tasksense delete secret meiksense-registry tasksense-secrets
 kubectl delete namespace tasksense               # if it was only for this
 ```
 

@@ -34,18 +34,20 @@ and [03-INSTALL-OPENSHIFT](03-INSTALL-OPENSHIFT.md).
 
 ### `docker login` / pull fails with `denied`, `unauthorized` or `manifest unknown`
 
-**Cause:** the token is wrong, expired or pasted with a newline; or
+**Cause:** the robot account's username or token is wrong, the token has
+expired or was pasted with a newline, or the shell expanded the `$` in an
+unquoted username; or
 `TASKSENSE_VERSION` names a version that does not exist; or `TASKSENSE_IMAGE`
 still names the previous version's repository (`…/tasksense`).
 
 **Fix:**
 
 ```bash
-echo '<TOKEN>' | docker login ghcr.io -u meiksense --password-stdin   # username is always meiksense
+echo '<TOKEN>' | docker login registry.meiksense.com -u 'robot$example-corp' --password-stdin   # your robot account, single-quoted
 ```
 
 `manifest unknown` → check `TASKSENSE_VERSION` against the releases page, and
-that `TASKSENSE_IMAGE` is `ghcr.io/meiksense/mks-tasksense` (or your mirror of
+that `TASKSENSE_IMAGE` is `registry.meiksense.com/tasksense/mks-tasksense` (or your mirror of
 it). Everything else: [13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md).
 
 ### Compose says `Additional property required is not allowed` or ignores the profiles
