@@ -65,7 +65,7 @@ rule, a certificate or a database account that was not ready.
 
 | What | Used for |
 | --- | --- |
-| **Registry token** | Pulling the private images (step 2). Read-only. |
+| **Registry robot account** | Username (`robot$<customer>`) and token for pulling the private images (step 2). Pull-only. |
 | **Version number** | `TASKSENSE_VERSION` (step 4), at least `1.1.0`. |
 | **Licence key** | A single `tsl_…` line for `LICENSE_KEY` (step 4). Optional — without it the free-tier limits apply. |
 
@@ -99,12 +99,13 @@ Every command below runs from this directory.
 
 ## 2. Log in to the image registry (one time)
 
-The image is private. Authenticate Docker with the token we gave you. The
-username is always `meiksense` — **not** your own; you do not need a GitHub
-account.
+The image is private. Authenticate Docker with the robot account we gave you:
+a username of the form `robot$<customer>` and a token. Keep the username in
+**single quotes** — the `$` is part of it, and the shell would expand it
+otherwise.
 
 ```bash
-echo '<TOKEN>' | docker login ghcr.io -u meiksense --password-stdin
+echo '<TOKEN>' | docker login registry.meiksense.com -u 'robot$example-corp' --password-stdin
 ```
 
 Expected:

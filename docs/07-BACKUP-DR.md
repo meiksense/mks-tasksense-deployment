@@ -358,7 +358,7 @@ let Helm bring the Deployments back:
 ```bash
 kubectl -n tasksense logs job/tasksense-restore     # → empty, or only notices
 kubectl -n tasksense delete job/tasksense-restore secret/tasksense-restore
-helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense --version <installed> -n tasksense -f my-values.yaml
+helm upgrade tasksense oci://registry.meiksense.com/tasksense/charts/tasksense --version <installed> -n tasksense -f my-values.yaml
 ```
 
 The migration Job runs first, as on every `helm upgrade`, so a dump from an

@@ -63,7 +63,7 @@ x-logging: &logging
 # outside this directory, e.g. /etc/tasksense/tasksense.env — can point compose
 # at it. Unset, it is the .env beside this file, which is the normal case.
 x-tasksense: &tasksense
-  image: ${TASKSENSE_IMAGE:-ghcr.io/meiksense/mks-tasksense}:${TASKSENSE_VERSION:?set TASKSENSE_VERSION in .env}
+  image: ${TASKSENSE_IMAGE:-registry.meiksense.com/tasksense/mks-tasksense}:${TASKSENSE_VERSION:?set TASKSENSE_VERSION in .env}
   env_file: ${TASKSENSE_ENV_FILE:-.env}
   logging: *logging
   volumes:

@@ -402,10 +402,15 @@ reports the real problem rather than a nil-pointer error further down.
 {{- end -}}
 {{- end -}}
 
-{{- /* ── registry credentials ──────────────────────────────────────────── */ -}}
+{{- /* ── registry credentials ────────────────────────────────────────────
+       Our registry checks the username as well as the token: each customer
+       has its own robot account (robot$<customer>), so there is no default. */ -}}
 {{- if $v.imageCredentials.create -}}
-{{- if or (not $v.imageCredentials.username) (not $v.imageCredentials.password) -}}
-{{- fail "imageCredentials.create=true needs imageCredentials.username and imageCredentials.password (the registry token)" -}}
+{{- if not $v.imageCredentials.username -}}
+{{- fail "imageCredentials.create=true needs imageCredentials.username: your robot account, robot$<customer>, exactly as we sent it. Quote it so the $ survives — in a values file username: 'robot$<customer>', on the command line --set-string 'imageCredentials.username=robot$<customer>'. docs/13-REGISTRY-ACCESS.md" -}}
+{{- end -}}
+{{- if not $v.imageCredentials.password -}}
+{{- fail "imageCredentials.create=true needs imageCredentials.password (the robot account's token)" -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

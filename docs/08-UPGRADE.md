@@ -250,8 +250,8 @@ On a machine with internet, fetch and verify the new bundle exactly as for the
 first install ([13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md#no-route-out-air-gapped)):
 
 ```bash
-echo '<TOKEN>' | oras login ghcr.io -u meiksense --password-stdin
-oras pull ghcr.io/meiksense/mks-tasksense-offline:1.2.0
+echo '<TOKEN>' | oras login registry.meiksense.com -u 'robot$example-corp' --password-stdin
+oras pull registry.meiksense.com/tasksense/mks-tasksense-offline:1.2.0
 ./scripts/verify-signature.sh tasksense-onprem-1.2.0.tar.gz
 ```
 
@@ -278,7 +278,7 @@ and upgrade normally.
 ## Kubernetes and OpenShift
 
 ```bash
-helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense \
+helm upgrade tasksense oci://registry.meiksense.com/tasksense/charts/tasksense \
   --version 1.2.0 -n tasksense -f my-values.yaml
 ```
 
@@ -349,7 +349,7 @@ releases, or to a release that is not rolling-safe, uses `Recreate` for that
 upgrade:
 
 ```bash
-helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense \
+helm upgrade tasksense oci://registry.meiksense.com/tasksense/charts/tasksense \
   --version 1.2.0 -n tasksense -f my-values.yaml --set strategy.type=Recreate
 ```
 
@@ -383,9 +383,10 @@ What changes for you:
 | | The previous version (Node.js + MongoDB) | TaskSense 1.1.0 and later |
 | --- | --- | --- |
 | Deployment files | `github.com/meiksense/tasksense-deployment` | `github.com/meiksense/mks-tasksense-deployment` (this repository) |
-| Image | `ghcr.io/meiksense/tasksense` | `ghcr.io/meiksense/mks-tasksense` |
+| Image | `ghcr.io/meiksense/tasksense` | `registry.meiksense.com/tasksense/mks-tasksense` |
 | Versions | 1.0.0 to 1.1.6 (the last) | 1.1.0 and later |
-| Chart | `oci://ghcr.io/meiksense/charts/tasksense` (the previous version's releases) | the same chart name, versions 1.1.0 and later — resource and PVC names do not change |
+| Registry access | a token for `ghcr.io` | a robot account for `registry.meiksense.com` (username `robot$<customer>` + token) — a new pull secret, `meiksense-registry`, on Kubernetes ([13](13-REGISTRY-ACCESS.md)) |
+| Chart | `oci://ghcr.io/meiksense/charts/tasksense` (the previous version's releases) | `oci://registry.meiksense.com/tasksense/charts/tasksense`: the same chart name, versions 1.1.0 and later — resource and PVC names do not change |
 | Database | MongoDB 7 | PostgreSQL 17 — bundled on Compose (`bundled-postgres`), yours on Kubernetes |
 | Data volume mount path | `/app/api/data` | `/app/data` — the same volume (`tasksense-app-data`, the `<release>-data` PVC), the same `uploads/` layout |
 | Processes | API, import, sync and automation workers, `WORKER_ROLE` | the same roles and ports, one binary (`tasksense-worker`) |
@@ -433,7 +434,7 @@ version.
       PostgreSQL database.
       Plan the database at about the size of the MongoDB data and measure it
       on the rehearsal.
-- [ ] **The registry token** pulls `ghcr.io/meiksense/mks-tasksense:1.1.0`
+- [ ] **The robot account** pulls `registry.meiksense.com/tasksense/mks-tasksense:1.1.0`
       (`docker pull` it, or `helm pull` the chart). If it is refused, ask us
       for access before the window.
 - [ ] **A rehearsal** on a copy — a cloned VM, a restored backup, or path B —
@@ -633,7 +634,8 @@ Write the TaskSense 1.1.0 values file from your previous version's one:
 | — | `upgrade.mongodbUri`: the previous version's MongoDB to import from. The previous version's `existingSecret` that has `MONGODB_URI` already provides it |
 | `config.mongodbDatabase` | `upgrade.mongodbDatabase` (default `tasksense`) |
 | `config.mongodb*`, `config.rateLimitStore`, `config.jiraBackupMaxGb`, `config.jiraBackupRetentionDays` | remove them |
-| `image.repository` (a mirror) | your copy of `ghcr.io/meiksense/mks-tasksense` |
+| `image.repository` (a mirror) | your copy of `registry.meiksense.com/tasksense/mks-tasksense` |
+| `imagePullSecrets`, `imageCredentials` (pulling from us) | a pull secret for `registry.meiksense.com` with your robot account — the chart's default name is `meiksense-registry` ([13](13-REGISTRY-ACCESS.md#kubernetes-and-openshift)). Create it before `helm upgrade`; the previous version's secret for `ghcr.io` does not open the new registry |
 | `backup.image` (a mirror) | your copy of `postgres:17-alpine` |
 | `heapMb` and the workers' heap values | keep them: they now set `GOMEMLIMIT` |
 | `certs.*` | keep them; the chart sets `SSL_CERT_DIR=/certs`, and `DATABASE_URL` names the CA in `sslrootcert` |
@@ -653,7 +655,7 @@ Then freeze the previous version and upgrade:
 
 ```bash
 kubectl -n tasksense scale deploy -l app.kubernetes.io/instance=tasksense --replicas=0   # freeze the previous version's writes
-helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.1.0 -n tasksense \
+helm upgrade tasksense oci://registry.meiksense.com/tasksense/charts/tasksense --version 1.1.0 -n tasksense \
   -f my-values-1.1.0.yaml --set upgrade.fromV1=true --wait --timeout 6h
 ```
 

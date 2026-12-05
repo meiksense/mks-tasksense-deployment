@@ -34,7 +34,7 @@ OPENSHIFT=0
 [ "${1:-}" = "--openshift" ] && OPENSHIFT=1
 
 CHART_DIR="${ROOT_DIR}/helm/tasksense"
-OCI_CHART="oci://ghcr.io/meiksense/charts/tasksense"
+OCI_CHART="oci://${REGISTRY_HOST}/tasksense/charts/tasksense"
 CHART_VERSION="$(awk '$1 == "version:" { gsub(/"/, "", $2); print $2; exit }' "${CHART_DIR}/Chart.yaml")"
 OUT="${ROOT_DIR}/my-values.yaml"
 STEPS=7
@@ -258,15 +258,17 @@ fi
 ui_hint "Migrations are forward-only: the pre-upgrade dump is what a rollback restores. Attachments on the data volume need your volume snapshots either way."
 
 MIRROR=""
-PULL_SECRET="ghcr"
-PULL_SERVER="ghcr.io"
+# The chart's default imagePullSecrets name (values.yaml).
+DEFAULT_PULL_SECRET="meiksense-registry"
+PULL_SECRET="${DEFAULT_PULL_SECRET}"
+PULL_SERVER="${REGISTRY_HOST}"
 printf '\n'
 ui_menu "Where do the cluster's nodes pull images from?" \
-  "ghcr.io|directly or through a proxy, with your registry token" \
+  "${REGISTRY_HOST}|directly or through a proxy, with your robot account and token" \
   "Internal registry|Harbor / Nexus / Quay mirror, or the offline bundle"
 if [ "${UI_CHOICE}" = "2" ]; then
   ui_ask "Registry (host[/project])" "harbor.corp.internal" \
-    "Becomes global.imageRegistry: ghcr.io/meiksense/mks-tasksense is pulled as <registry>/meiksense/mks-tasksense, postgres as <registry>/library/postgres — the layout scripts/helm-airgap-load.sh pushes."
+    "Becomes global.imageRegistry: ${DEFAULT_IMAGE} is pulled as <registry>/${DEFAULT_IMAGE#*/}, postgres as <registry>/library/postgres — the layout scripts/helm-airgap-load.sh pushes."
   MIRROR="${UI_VALUE%/}"
   PULL_SERVER="${MIRROR%%/*}"
   ui_ask "Pull secret name" "tasksense-pull" "A docker-registry Secret in ${NAMESPACE} for ${PULL_SERVER}." valid_name
@@ -276,8 +278,8 @@ fi
 CHART_REF="${OCI_CHART}"
 printf '\n'
 ui_menu "Install the chart from" \
-  "ghcr.io (OCI)|${OCI_CHART} --version ${CHART_VERSION}" \
-  "This directory|${CHART_DIR} — air-gapped, no access to ghcr.io"
+  "${REGISTRY_HOST} (OCI)|${OCI_CHART} --version ${CHART_VERSION}" \
+  "This directory|${CHART_DIR} — air-gapped, no access to ${REGISTRY_HOST}"
 [ "${UI_CHOICE}" = "2" ] && CHART_REF="${CHART_DIR}"
 
 # ── write it ─────────────────────────────────────────────────────────────────
@@ -304,7 +306,7 @@ ui_menu "Install the chart from" \
     printf 'global:\n'
     printf '  imageRegistry: %s\n\n' "$(yq_str "${MIRROR}")"
   fi
-  if [ "${PULL_SECRET}" != "ghcr" ]; then
+  if [ "${PULL_SECRET}" != "${DEFAULT_PULL_SECRET}" ]; then
     printf 'imagePullSecrets:\n'
     printf '  - name: %s\n\n' "${PULL_SECRET}"
   fi
@@ -381,18 +383,19 @@ cat <<EOF
     ${KUBECTL} create namespace ${NAMESPACE}        ${C_DIM}# skip if your platform team made it${C_OFF}
     ${KUBECTL} create secret docker-registry ${PULL_SECRET} -n ${NAMESPACE} \\
       --docker-server=${PULL_SERVER} \\
-      --docker-username=$(pick "${HAS_MIRROR}" '<robot account>' "${REGISTRY_ACCOUNT}") --docker-password=<token>
+      --docker-username='$(pick "${HAS_MIRROR}" '<robot account>' "$(registry_user_hint)")' --docker-password='<token>'
 EOF
 if [ -z "${MIRROR}" ]; then
   cat <<EOF
 
-    ${C_DIM}The token is read-only and issued per customer. No token yet? Ask
-    ${SUPPORT_EMAIL} — docs/13-REGISTRY-ACCESS.md${C_OFF}
+    ${C_DIM}The robot account is pull-only and issued per customer; keep the
+    single quotes, they stop the shell expanding the \$ in its name. None
+    yet? Ask ${SUPPORT_EMAIL} — docs/13-REGISTRY-ACCESS.md${C_OFF}
 EOF
 else
   cat <<EOF
 
-    ${C_DIM}Images not in ${MIRROR} yet? Build the offline bundle where ghcr.io is
+    ${C_DIM}Images not in ${MIRROR} yet? Build the offline bundle where ${REGISTRY_HOST} is
     reachable (scripts/helm-airgap-bundle.sh), then inside:
       ./helm-airgap-load.sh ${MIRROR}${C_OFF}
 EOF
@@ -418,7 +421,7 @@ if [ "${CHART_REF}" = "${OCI_CHART}" ]; then
 
   ${C_BOLD}$(pick "${HAS_EXISTING}" 3 2). Sign Helm in to the chart registry${C_OFF}
 
-    echo "<token>" | helm registry login ghcr.io -u ${REGISTRY_ACCOUNT} --password-stdin
+    echo '<token>' | helm registry login ${REGISTRY_HOST} -u '$(registry_user_hint)' --password-stdin
 EOF
 fi
 

@@ -1,15 +1,15 @@
 # Getting the software: registry access, mirrors and air-gap
 
-Everything TaskSense ships that is not public lives in GitHub Container
-Registry (`ghcr.io`) and is **private**:
+Everything TaskSense ships that is not public lives in our container registry,
+`registry.meiksense.com`, in the project `tasksense`, and is **private**:
 
 | Package | What it is | Pulled with |
 | --- | --- | --- |
-| `ghcr.io/meiksense/mks-tasksense:<version>` | The application image (amd64 + arm64) | `docker pull`, or Kubernetes |
-| `ghcr.io/meiksense/charts/tasksense:<version>` | The Helm chart, as an OCI artifact | `helm install oci://…` |
-| `ghcr.io/meiksense/mks-tasksense-offline:<version>` | The **offline bundle**: deployment files, the TaskSense image, `postgres:17-alpine`, the `replicas` profile's `caddy` and `redis` images, `mongo:7` for the upgrade import from the previous version, checksums, signature, SBOM and vulnerability report | `oras pull` |
+| `registry.meiksense.com/tasksense/mks-tasksense:<version>` | The application image (amd64 + arm64) | `docker pull`, or Kubernetes |
+| `registry.meiksense.com/tasksense/charts/tasksense:<version>` | The Helm chart, as an OCI artifact | `helm install oci://…` |
+| `registry.meiksense.com/tasksense/mks-tasksense-offline:<version>` | The **offline bundle**: deployment files, the TaskSense image, `postgres:17-alpine`, the `replicas` profile's `caddy` and `redis` images, `mongo:7` for the upgrade import from the previous version, checksums, signature, SBOM and vulnerability report | `oras pull` |
 
-One read-only token from us opens all three. What is public — on
+One pull-only robot account from us opens all three. What is public — on
 <https://github.com/meiksense/mks-tasksense-deployment/releases> — is the
 deployment repository itself: `mks-tasksense-deployment-<version>.tar.gz` (the
 files, no images), the chart `tasksense-<version>.tgz`, `SHA256SUMS`,
@@ -24,33 +24,47 @@ Which path is yours:
 
 | Your server can… | Use |
 | --- | --- |
-| reach `ghcr.io` (directly or through a proxy) | [Pull directly](#pulling-directly) |
+| reach `registry.meiksense.com` (directly or through a proxy) | [Pull directly](#pulling-directly) |
 | reach only your own registry (Harbor, Nexus, Artifactory) | [Mirror into it](#mirroring-into-your-own-registry) |
 | reach nothing at all | [The offline bundle](#no-route-out-air-gapped) |
 
 ---
 
-## The token
+## Your robot account
 
-**How you get it.** We issue one per customer: a read-only GitHub token — a
-classic personal access token with only the `read:packages` scope, or a
-fine-grained token / package grant limited to the three packages above. It
+**What you get.** We issue one per customer: a **robot account** on
+`registry.meiksense.com` with its own username and a secret token. The username
+has the form `robot$<customer>` — in these pages, `robot$example-corp`. It
 reaches you through the channel agreed in the contract, never by plain e-mail
 together with the server address.
 
-**What it can do.** Read those three packages. It cannot push, cannot read our
-source, and cannot reach any other repository or package.
+**Both halves count.** The registry checks the username as well as the token:
+a valid token under another username is refused. Use the username exactly as
+we sent it.
 
-**The username is always `meiksense`** — the account the token belongs to, not
-yours. You do not need a GitHub account. (The registry authenticates the token
-and does not check the username; use `meiksense` anyway, so runbooks agree.)
+**Mind the `$`.** It is part of the name, and a shell expands `$example` inside
+double quotes or unquoted. Always put the username in **single quotes**, as
+every command on this page does:
 
-**Expiry.** Tokens are issued with one. We contact you before it lapses. An
+```bash
+-u 'robot$example-corp'          # right
+-u robot$example-corp            # wrong: the shell sends "robot-corp"
+-u "robot$example-corp"          # wrong, for the same reason
+```
+
+In a script, keep it in a variable and expand that in double quotes
+(`-u "${REGISTRY_USER}"`): the `$` inside the value is not expanded again.
+
+**What it can do.** Pull the three packages above. It cannot push, cannot read
+our source, and cannot reach any other project.
+
+**Expiry.** Robot tokens are issued with one. We contact you before it lapses;
+to renew early, or if you never heard from us, write to info@meiksense.com. An
 expired token stops new pulls and affects nothing that is already running.
 
-**It is not your licence.** The token controls *downloading*; the licensed tier
-is `LICENSE_KEY`, verified offline. They are independent, and neither reports
-anything back to us.
+**It is not your licence.** The robot account controls *downloading*; the
+licensed tier is `LICENSE_KEY`, verified offline. They are independent, and
+neither reports anything back to us.
 
 ---
 
@@ -60,8 +74,11 @@ anything back to us.
 ./tasksense
 ```
 
-At the point the image is needed it asks for the token, hides it as you type,
-signs in, and tells you where to ask if you do not have one yet. The rest of
+At the point the image is needed it asks for the robot account's username and
+token, hides the token as you type, signs in, and tells you where to ask if you
+do not have one yet. A username typed at that prompt needs no quotes. To have
+it offered as the default, set `REGISTRY_ACCOUNT='robot$example-corp'` before
+running it. The rest of
 this page is for the cases it does not cover.
 
 ---
@@ -71,7 +88,7 @@ this page is for the cases it does not cover.
 ### 1. Log in
 
 ```bash
-echo '<TOKEN>' | docker login ghcr.io -u meiksense --password-stdin
+echo '<TOKEN>' | docker login registry.meiksense.com -u 'robot$example-corp' --password-stdin
 ```
 
 Expected:
@@ -87,12 +104,13 @@ write the token anywhere themselves.
 ### 2. Pull
 
 ```bash
-docker pull ghcr.io/meiksense/mks-tasksense:1.1.0
+docker pull registry.meiksense.com/tasksense/mks-tasksense:1.1.0
 ```
 
-Expected: ends with `Status: Downloaded newer image for ghcr.io/meiksense/mks-tasksense:1.1.0`.
+Expected: ends with `Status: Downloaded newer image for registry.meiksense.com/tasksense/mks-tasksense:1.1.0`.
 `install.sh` does this for you; doing it by hand is a quick way to prove the
-token and the network path work before the maintenance window.
+robot account and the network path work before the maintenance window —
+signing in alone does not prove the account can read this project.
 
 ### Verify what you pulled
 
@@ -100,10 +118,11 @@ Every image and every chart is signed with our cosign key. Get `cosign.pub`
 from the public releases page, then:
 
 ```bash
-cosign verify --key cosign.pub ghcr.io/meiksense/mks-tasksense:1.1.0
+cosign verify --key cosign.pub registry.meiksense.com/tasksense/mks-tasksense:1.1.0
 ```
 
-Expected: `Verification for ghcr.io/meiksense/mks-tasksense:1.1.0 -- The following checks were performed on each of these signatures: … The signatures were verified against the specified public key`,
+cosign reads the signature from the registry with the credential `docker login`
+stored. Expected: `Verification for registry.meiksense.com/tasksense/mks-tasksense:1.1.0 -- The following checks were performed on each of these signatures: … The signatures were verified against the specified public key`,
 followed by a JSON line naming the image digest.
 
 cosign also looks the signature up in the public Sigstore transparency log. On
@@ -127,42 +146,46 @@ of reach.)
 
 ## Kubernetes and OpenShift
 
-The cluster needs the same token, as an image pull secret, and Helm needs it to
-fetch the chart.
+The cluster needs the same robot account, as an image pull secret, and Helm
+needs it to fetch the chart.
 
 ### 1. Pull secret
 
 ```bash
 kubectl create namespace tasksense
-kubectl -n tasksense create secret docker-registry ghcr \
-  --docker-server=ghcr.io \
-  --docker-username=meiksense \
+kubectl -n tasksense create secret docker-registry meiksense-registry \
+  --docker-server=registry.meiksense.com \
+  --docker-username='robot$example-corp' \
   --docker-password='<TOKEN>'
 ```
 
-Expected: `secret/ghcr created`. Reference it in your values:
+Expected: `secret/meiksense-registry created`. That is the name the chart uses
+by default, so nothing more is needed in your values; under another name:
 
 ```yaml
 imagePullSecrets:
-  - name: ghcr
+  - name: <your secret>
 ```
 
 Or let the chart create it from values (`imageCredentials.create: true` with
-`registry`, `username`, `password`) — convenient, but the token is then part
-of the Helm release, readable by anyone who can read the release. A secret you
+`username` and `password`; `registry` defaults to `registry.meiksense.com`) —
+the chart refuses to render without `username`. In a values file, quote it:
+`username: 'robot$example-corp'`; on the command line,
+`--set-string 'imageCredentials.username=robot$example-corp'`. Convenient, but
+the token is then part of the Helm release, readable by anyone who can read the
+release. A secret you
 create, or one from Vault / External Secrets, is the better choice for production.
 
 On an upgrade from the previous version the namespace already has a pull
-secret. If the token in it was issued for the previous version's packages only,
-replace it with one that opens the `mks-tasksense` packages before
-`helm upgrade` ([Rotating the token](#rotating-the-token)
-shows the command).
+secret for the previous version's registry. Create the `meiksense-registry`
+secret above as well before `helm upgrade` — the new images come from
+`registry.meiksense.com` — and keep the old one until the upgrade is done.
 
 ### 2. The chart
 
 ```bash
-echo '<TOKEN>' | helm registry login ghcr.io -u meiksense --password-stdin
-helm install tasksense oci://ghcr.io/meiksense/charts/tasksense \
+echo '<TOKEN>' | helm registry login registry.meiksense.com -u 'robot$example-corp' --password-stdin
+helm install tasksense oci://registry.meiksense.com/tasksense/charts/tasksense \
   --version 1.1.0 -n tasksense -f my-values.yaml
 ```
 
@@ -172,7 +195,7 @@ named `tasksense`, so an in-place upgrade from the previous version keeps every
 resource and volume name. Verify the chart signature the same way as the image:
 
 ```bash
-cosign verify --key cosign.pub ghcr.io/meiksense/charts/tasksense:1.1.0
+cosign verify --key cosign.pub registry.meiksense.com/tasksense/charts/tasksense:1.1.0
 ```
 
 The whole Helm installation: [02-INSTALL-KUBERNETES](02-INSTALL-KUBERNETES.md),
@@ -198,8 +221,7 @@ Hosts the proxy must allow, during installation and upgrades only:
 
 | Host | For |
 | --- | --- |
-| `ghcr.io` | Registry API, authentication |
-| `pkg-containers.githubusercontent.com` | Where the image layers are actually served |
+| `registry.meiksense.com` | Registry API, authentication, and the image layers |
 | `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` | The bundled `postgres:17-alpine` image; with the `replicas` profile `caddy` and `redis`; during the upgrade from the previous version, `mongo:7` (Docker Hub) |
 
 A running installation needs none of them.
@@ -210,10 +232,10 @@ A running installation needs none of them.
 
 If you run Harbor, Nexus or Artifactory, pull once at the boundary and serve
 everything internally from there. Run this on a machine that can reach both
-`ghcr.io` and your registry — it needs no `compose/.env`:
+`registry.meiksense.com` and your registry — it needs no `compose/.env`:
 
 ```bash
-echo '<TOKEN>' | docker login ghcr.io -u meiksense --password-stdin
+echo '<TOKEN>' | docker login registry.meiksense.com -u 'robot$example-corp' --password-stdin
 docker login harbor.corp.internal
 
 ./scripts/load-images.sh --registry harbor.corp.internal/tasksense --version 1.1.0
@@ -258,7 +280,7 @@ global:
 
 `global.imageRegistry` replaces the registry **host** and keeps the
 repository path, so it expects the images at
-`harbor.corp.internal/meiksense/mks-tasksense:<version>` and
+`harbor.corp.internal/tasksense/mks-tasksense:<version>` and
 `harbor.corp.internal/library/postgres:17-alpine` (the backup Jobs' `pg_dump`) — the
 layout `helm-airgap-load.sh` (below) produces. That is **not** the layout
 `load-images.sh --registry` produces: for a cluster, mirror with
@@ -279,13 +301,13 @@ The bundle is one signed archive: the deployment files, the TaskSense image,
 for the upgrade from the previous version, all for linux/amd64, a `VERSION` file, and the proof
 that it is ours. It holds the private images, so it is **not** on the public
 releases page; it is published privately next to the image and pulled with the
-**same token**, on any machine that has internet:
+**same robot account**, on any machine that has internet:
 
 **1. Fetch it** (needs [ORAS](https://oras.land/docs/installation)):
 
 ```bash
-echo '<TOKEN>' | oras login ghcr.io -u meiksense --password-stdin
-oras pull ghcr.io/meiksense/mks-tasksense-offline:1.1.0
+echo '<TOKEN>' | oras login registry.meiksense.com -u 'robot$example-corp' --password-stdin
+oras pull registry.meiksense.com/tasksense/mks-tasksense-offline:1.1.0
 ```
 
 Expected: `Downloaded` lines and four files in the current directory:
@@ -358,7 +380,8 @@ steps are in [08-UPGRADE](08-UPGRADE.md#air-gapped-upgrades).
 
 ### Kubernetes and OpenShift: the Helm air-gap bundle
 
-On a machine with internet, logged in to `ghcr.io`:
+On a machine with internet, logged in to `registry.meiksense.com` (`docker login`
+as above; with `--from-oci`, `helm registry login` too):
 
 ```bash
 ./scripts/helm-airgap-bundle.sh            # → dist/tasksense-helm-airgap-1.1.0.tar.gz
@@ -383,7 +406,7 @@ mkdir bundle && tar xzf tasksense-helm-airgap-1.1.0.tar.gz -C bundle && cd bundl
 ```
 
 Expected: the checksums verify (`OK`), each image is pushed
-(`==> ghcr.io/meiksense/mks-tasksense:1.1.0 -> harbor.corp.internal/meiksense/mks-tasksense:1.1.0`),
+(`registry.meiksense.com/tasksense/mks-tasksense:1.1.0 -> harbor.corp.internal/tasksense/mks-tasksense:1.1.0`),
 and the script prints the `helm install` command with
 `--set global.imageRegistry=harbor.corp.internal`.
 
@@ -391,17 +414,18 @@ and the script prints the `helm install` command with
 
 ## Rotating the token
 
-Rotation is a new token from us, not something you generate:
+Rotation is a new token for the same robot account, from us — not something you
+generate. The username stays the same.
 
 1. Ask us (info@meiksense.com) — routinely before expiry, **immediately** if the
-   token may have been exposed. Each customer has their own, so revoking yours
-   affects nobody else.
+   token may have been exposed. Each customer has their own robot account, so
+   revoking yours affects nobody else.
 2. Re-run the login wherever the old one was used:
    ```bash
-   echo '<NEW TOKEN>' | docker login ghcr.io -u meiksense --password-stdin
-   echo '<NEW TOKEN>' | helm registry login ghcr.io -u meiksense --password-stdin
-   kubectl -n tasksense create secret docker-registry ghcr \
-     --docker-server=ghcr.io --docker-username=meiksense \
+   echo '<NEW TOKEN>' | docker login registry.meiksense.com -u 'robot$example-corp' --password-stdin
+   echo '<NEW TOKEN>' | helm registry login registry.meiksense.com -u 'robot$example-corp' --password-stdin
+   kubectl -n tasksense create secret docker-registry meiksense-registry \
+     --docker-server=registry.meiksense.com --docker-username='robot$example-corp' \
      --docker-password='<NEW TOKEN>' --dry-run=client -o yaml | kubectl apply -f -
    ```
    …and in the CI secret or vault entry your mirror job reads.
@@ -418,8 +442,8 @@ shell profile; `install.sh` never writes it to disk itself.
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `denied: denied` | Not logged in, the token has expired, or it was issued for the previous version's packages only | `docker login ghcr.io` again; ask us for a token that opens the `mks-tasksense` packages if it still fails |
-| `unauthorized: authentication required` | Wrong token, expired, or pasted with a stray newline | Log in again from a fresh copy; use `--password-stdin` |
+| `unauthorized: authentication required`, or the login is refused | Wrong username or token, an expired token, a `$` the shell expanded, or a stray newline | Log in again from a fresh copy: username in single quotes, token through `--password-stdin` |
+| Login succeeds, the pull says `denied` or `unauthorized` | Not logged in on this host, or the robot account has no access to this project | `docker login registry.meiksense.com` again; if it still fails, ask us to check the account's access |
 | `manifest unknown` | That version does not exist, or the image name is the previous version's (`tasksense`) | Check the releases page; `TASKSENSE_VERSION` must be a published version and `TASKSENSE_IMAGE` must point at `mks-tasksense` (or your mirror of it) |
 | Times out, no error | The daemon has no proxy configured (see above) | It does not read your shell's `HTTPS_PROXY` |
 | `no matching manifest for linux/...` | Unsupported architecture | We publish `amd64` and `arm64` |

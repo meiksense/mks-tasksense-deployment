@@ -126,13 +126,14 @@ several nodes; Compose runs them only on one host.
 
 | | When | Guide |
 | --- | --- | --- |
-| Pull from `ghcr.io` | The host, or a proxy it uses, can reach it during installs and upgrades | [13](13-REGISTRY-ACCESS.md#pulling-directly) |
+| Pull from `registry.meiksense.com` | The host, or a proxy it uses, can reach it during installs and upgrades | [13](13-REGISTRY-ACCESS.md#pulling-directly) |
 | Mirror into your registry | You run Harbor, Nexus or Artifactory | [13](13-REGISTRY-ACCESS.md#mirroring-into-your-own-registry) |
 | Offline bundle | The host has no route out at all | [13](13-REGISTRY-ACCESS.md#no-route-out-air-gapped) |
 
-All three use the same **read-only registry token** from us. The offline bundle
+All three use the same **pull-only robot account** from us (username
+`robot$<customer>` and a token). The offline bundle
 — deployment files, images, checksums, signature, SBOM and vulnerability
-report — is pulled privately with that token (`oras pull`), verified where you
+report — is pulled privately with that account (`oras pull`), verified where you
 have internet, then carried in. A running installation never needs the
 internet.
 
@@ -173,7 +174,7 @@ The same installation can be done by hand, from `compose/.env` and
 image, or a change ticket that wants every command written down
 ([01-INSTALL-COMPOSE](01-INSTALL-COMPOSE.md)). Both write the same file and run
 the same installer. On Kubernetes it is `helm install` from
-`oci://ghcr.io/meiksense/charts/tasksense`.
+`oci://registry.meiksense.com/tasksense/charts/tasksense`.
 
 ## Coming from the previous version
 

@@ -222,7 +222,7 @@ minute. Sessions survive the restart; open live-update streams reconnect on
 their own.
 
 On Helm: change the values or the Secret, then
-`helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense --version <installed version> -n tasksense -f my-values.yaml`.
+`helm upgrade tasksense oci://registry.meiksense.com/tasksense/charts/tasksense --version <installed version> -n tasksense -f my-values.yaml`.
 
 Settings that deserve care:
 

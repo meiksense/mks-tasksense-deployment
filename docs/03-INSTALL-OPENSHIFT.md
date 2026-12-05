@@ -22,21 +22,24 @@ with `oc` for `kubectl` and the overlay below in front of your values file.
 ```bash
 oc new-project tasksense
 
-oc create secret docker-registry ghcr -n tasksense \
-  --docker-server=ghcr.io \
-  --docker-username=meiksense \
+oc create secret docker-registry meiksense-registry -n tasksense \
+  --docker-server=registry.meiksense.com \
+  --docker-username='robot$example-corp' \
   --docker-password="$TASKSENSE_REGISTRY_TOKEN"
 
-echo "$TASKSENSE_REGISTRY_TOKEN" | helm registry login ghcr.io -u meiksense --password-stdin
+echo "$TASKSENSE_REGISTRY_TOKEN" | helm registry login registry.meiksense.com -u 'robot$example-corp' --password-stdin
 ```
 
 Expected:
 
 ```
 Now using project "tasksense" on server "https://api.ocp.corp.internal:6443".
-secret/ghcr created
+secret/meiksense-registry created
 Login Succeeded
 ```
+
+The username is your robot account, `robot$<customer>`, in single quotes so the
+shell leaves the `$` alone ([13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md)).
 
 ### Step 2 — The database and the Secret
 
@@ -95,7 +98,7 @@ The overlay goes **before** your file — with several `-f`, the later file wins
 and yours must:
 
 ```bash
-helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.1.0 \
+helm install tasksense oci://registry.meiksense.com/tasksense/charts/tasksense --version 1.1.0 \
   -n tasksense \
   -f helm/tasksense/values-openshift.yaml \
   -f my-values.yaml \
@@ -297,7 +300,7 @@ Two ways, both without touching the chart:
    [Air-gapped install](02-INSTALL-KUBERNETES.md#air-gapped-install), then
    `--set global.imageRegistry=<registry>` and a pull secret for it.
 2. **A cluster-wide mirror** (`ImageDigestMirrorSet` / `ImageTagMirrorSet`, or
-   the older `ImageContentSourcePolicy`) that redirects `ghcr.io/meiksense` and
+   the older `ImageContentSourcePolicy`) that redirects `registry.meiksense.com/tasksense` and
    `docker.io/library/postgres` to your mirror: leave the chart's image names
    as they are, keep only a pull secret your mirror accepts. A digest mirror
    only applies to images pulled by digest — set `image.digest` and

@@ -2,7 +2,7 @@
 #
 # Gets the container images — TaskSense, PostgreSQL, and the load balancer of
 # the replicas profile — onto a host, or into your own registry, when this host
-# cannot pull from ghcr.io and Docker Hub.
+# cannot pull from our registry and Docker Hub.
 #
 #   ./scripts/load-images.sh --offline
 #       Load ./images/*.tar from the offline bundle into this host's runtime.
@@ -12,7 +12,7 @@
 #       with a Harbor, Nexus or Quay inside.
 #
 #   ./scripts/load-images.sh --registry harbor.corp.internal/tasksense [--version 1.1.0]
-#       Copy them straight from ghcr.io and Docker Hub into your registry. Run it
+#       Copy them straight from our registry and Docker Hub into your registry. Run it
 #       from a machine that reaches both; it needs no compose/.env.
 #
 # Options:
@@ -145,10 +145,10 @@ if [ "${OFFLINE}" = "1" ]; then
           "The images would load and then fail to start." \
           "" \
           "The registry serves both architectures. Either pull from it:" \
-          "  docker login ghcr.io -u ${REGISTRY_ACCOUNT} && ./scripts/install.sh" \
+          "  docker login ${REGISTRY_HOST} -u '$(registry_user_hint)' && ./scripts/install.sh" \
           "" \
           "or mirror the right architecture into your own registry from a machine" \
-          "that can reach ghcr.io:" \
+          "that can reach ${REGISTRY_HOST}:" \
           "  ./scripts/load-images.sh --registry <your-registry>/tasksense"
       ;;
   esac
@@ -198,11 +198,11 @@ else
       printf '  %s → %s\n' "${src}" "${dst}"
       skopeo copy --all "docker://${src}" "docker://${dst}" \
         || die "skopeo copy failed for ${src}" \
-               "Signed in to both?  skopeo login ghcr.io -u ${REGISTRY_ACCOUNT}  and  skopeo login ${MIRROR%%/*}"
+               "Signed in to both?  skopeo login ${REGISTRY_HOST} -u '$(registry_user_hint)'  and  skopeo login ${MIRROR%%/*}"
     done
   else
     warn "skopeo not found — falling back to pull/tag/push (this machine's architecture only)"
-    ensure_registry_login ghcr.io
+    ensure_registry_login "${REGISTRY_HOST}"
     for pair in "${MIRROR_PAIRS[@]}"; do
       src="${pair%%|*}"; dst="${pair##*|}"
       "${RUNTIME}" pull "${src}" >/dev/null || die "could not pull ${src}"

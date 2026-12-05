@@ -1,0 +1,128 @@
+# Publishes the Helm chart when a release is published.
+#
+# The release tag must be v<version> of helm/tasksense/Chart.yaml: the chart is
+# packaged from this repository at that tag, pushed to our registry as an OCI
+# artifact, and signed with cosign (key-based, like the application image), so
+# `cosign verify --key cosign.pub` works on it the same way.
+#
+#   release                → oci://registry.meiksense.com/tasksense/charts/tasksense
+#   pre-release            → a test path of the same registry, never the customer one
+#
+# Required secrets:
+#   HARBOR_USERNAME     a robot account allowed to push the chart (robot$…)
+#   HARBOR_TOKEN        its token
+#   COSIGN_PRIVATE_KEY  the cosign private key (PEM) the images are signed with
+#   COSIGN_PASSWORD     its password
+
+name: Chart
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish the chart for (v<Chart.yaml version>)"
+        required: true
+      prerelease:
+        description: "Push to the test path instead of the customer one"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chart-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: registry.meiksense.com
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - uses: azure/setup-helm@v4
+
+      - uses: sigstore/cosign-installer@v3
+
+      - name: the tag matches Chart.yaml
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          PRERELEASE: ${{ github.event_name == 'release' && github.event.release.prerelease || inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          chart_version="$(awk '$1 == "version:" { gsub(/"/, "", $2); print $2; exit }' helm/tasksense/Chart.yaml)"
+          case "${TAG}" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::the release tag ${TAG} is not v<semver>"; exit 1 ;;
+          esac
+          if [ "${TAG#v}" != "${chart_version}" ]; then
+            echo "::error::the release tag ${TAG} does not match helm/tasksense/Chart.yaml version ${chart_version} — bump Chart.yaml, or tag v${chart_version}"
+            exit 1
+          fi
+          if [ "${PRERELEASE}" = "true" ]; then
+            repo="oci://${REGISTRY}/meiksense-test/charts"
+          else
+            repo="oci://${REGISTRY}/tasksense/charts"
+          fi
+          echo "version=${chart_version}" >> "${GITHUB_OUTPUT}"
+          echo "repo=${repo}" >> "${GITHUB_OUTPUT}"
+          echo "chart ${chart_version} -> ${repo}/tasksense"
+
+      - name: cosign key present
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+        run: |
+          if [ -z "${COSIGN_PRIVATE_KEY}" ]; then
+            echo "::error::COSIGN_PRIVATE_KEY is not set — an unsigned chart is not published"
+            exit 1
+          fi
+
+      - name: package
+        run: |
+          set -euo pipefail
+          helm lint --strict helm/tasksense -f helm/tasksense/ci/default-values.yaml
+          helm package helm/tasksense -d dist
+
+      - name: push
+        id: push
+        env:
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_TOKEN: ${{ secrets.HARBOR_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          REPO: ${{ steps.version.outputs.repo }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HARBOR_USERNAME}" ] || [ -z "${HARBOR_TOKEN}" ]; then
+            echo "::error::HARBOR_USERNAME and HARBOR_TOKEN must be set"
+            exit 1
+          fi
+          printf '%s' "${HARBOR_TOKEN}" | helm registry login "${REGISTRY}" -u "${HARBOR_USERNAME}" --password-stdin
+          out="$(helm push "dist/tasksense-${VERSION}.tgz" "${REPO}" 2>&1)"
+          printf '%s\n' "${out}"
+          digest="$(printf '%s\n' "${out}" | sed -n 's/^Digest: *//p' | head -n1)"
+          if [ -z "${digest}" ]; then
+            echo "::error::helm push printed no digest to sign"
+            exit 1
+          fi
+          echo "ref=${REPO#oci://}/tasksense@${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: sign
+        env:
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_TOKEN: ${{ secrets.HARBOR_TOKEN }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${HARBOR_TOKEN}" | cosign login "${REGISTRY}" -u "${HARBOR_USERNAME}" --password-stdin
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${REF}"
+          echo "signed ${REF}"

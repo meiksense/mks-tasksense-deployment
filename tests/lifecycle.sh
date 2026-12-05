@@ -260,8 +260,8 @@ export FAKE_RUNNING="tasksense-app tasksense-sync tasksense-postgres" FAKE_PENDI
 out="$("${SANDBOX}/scripts/upgrade.sh" "${NEXT}" 2>&1)"; rc=$?
 check "upgrades" "0" "${rc}"
 check "TASKSENSE_VERSION is switched" "${NEXT}" "$(envv TASKSENSE_VERSION)"
-before "the new image is fetched while the old version still serves" "^pull ghcr.io/meiksense/mks-tasksense:${NEXT}" "^stop -t 45 tasksense-app"
-before "the new indexes are pre-built after the new image is there" "^pull ghcr.io/meiksense/mks-tasksense:${NEXT}" "tasksense-migrate prebuild$"
+before "the new image is fetched while the old version still serves" "^pull registry.meiksense.com/tasksense/mks-tasksense:${NEXT}" "^stop -t 45 tasksense-app"
+before "the new indexes are pre-built after the new image is there" "^pull registry.meiksense.com/tasksense/mks-tasksense:${NEXT}" "tasksense-migrate prebuild$"
 before "and while the old version still serves" "tasksense-migrate prebuild$" "^stop -t 45 tasksense-app"
 contains "by the new version's image" "prebuild with ${NEXT}" "$(docker_calls)"
 contains "showing what it builds" "prebuild: done in" "${out}"

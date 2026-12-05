@@ -105,6 +105,12 @@ jobs:
           if grep -q 'SWAGGER_ENABLED' <<<"$single"; then echo "the old name SWAGGER_ENABLED renders"; exit 1; fi
           grep -q 'API_DOCS_ENABLED: "true"' <<<"$(helm template t "$chart" -f "$base" --set config.swaggerEnabled=true)"
           grep -q 'API_DOCS_ENABLED: "false"' <<<"$(helm template t "$chart" -f "$base" --set config.swaggerEnabled=true --set config.apiDocsEnabled=false)"
+          # Pull credentials rendered by the chart: the robot account is
+          # required, and a `$` in it reaches the Secret intact.
+          if helm template t "$chart" -f "$base" --set imageCredentials.create=true --set imageCredentials.password=x >/dev/null 2>&1; then echo "imageCredentials.create=true renders without a username"; exit 1; fi
+          helm template t "$chart" -f "$base" --set imageCredentials.create=true --set-string 'imageCredentials.username=robot$example-corp' --set imageCredentials.password=x \
+            | sed -n 's/^  .dockerconfigjson: //p' | head -n1 | base64 -d | grep -qF '"username":"robot$example-corp"'
+          grep -q -- '- name: meiksense-registry' <<<"$single"
           # Several API pods need no Redis — only ReadWriteMany storage.
           multi="$(helm template t "$chart" -f "$chart/ci/multi-replica-values.yaml")"
           grep -q 'replicas: 5' <<<"$multi"
@@ -218,16 +224,18 @@ jobs:
         run: ./tests/wizard-render.sh
 
       # Skips loudly without a registry credential rather than passing quietly.
-      # Add a read-only GHCR token as the GHCR_TOKEN secret to turn it on: it is
+      # Add a pull-only robot account of registry.meiksense.com as the
+      # REGISTRY_USERNAME and REGISTRY_TOKEN secrets to turn it on: it is
       # the only check that can tell whether the values we ship are ones the
       # application accepts, because the schema lives in the image.
       - name: .env.example is a configuration that starts
         env:
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: |
           set -uo pipefail
-          if [ -n "${GHCR_TOKEN:-}" ]; then
-            printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u meiksense --password-stdin
+          if [ -n "${REGISTRY_USERNAME:-}" ] && [ -n "${REGISTRY_TOKEN:-}" ]; then
+            printf '%s' "${REGISTRY_TOKEN}" | docker login registry.meiksense.com -u "${REGISTRY_USERNAME}" --password-stdin
           fi
           ./tests/env-example.sh
 
@@ -260,10 +268,11 @@ jobs:
 
       - name: generated passwords survive a PostgreSQL URL
         env:
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: |
           set -uo pipefail
-          if [ -n "${GHCR_TOKEN:-}" ]; then
-            printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u meiksense --password-stdin
+          if [ -n "${REGISTRY_USERNAME:-}" ] && [ -n "${REGISTRY_TOKEN:-}" ]; then
+            printf '%s' "${REGISTRY_TOKEN}" | docker login registry.meiksense.com -u "${REGISTRY_USERNAME}" --password-stdin
           fi
           ./tests/database-url.sh

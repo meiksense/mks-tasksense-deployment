@@ -759,7 +759,7 @@ profile_enabled replicas && ok "load balancer: $(caddy_image)"
 # A mirror for one image and Docker Hub for the rest: a host that needs the
 # mirror usually cannot reach Docker Hub either.
 case "$(registry_host)" in
-  ghcr.io|docker.io) ;;
+  "${REGISTRY_HOST}"|docker.io) ;;
   *)
     [ -n "$(env_value POSTGRES_IMAGE)" ] || advise "TASKSENSE_IMAGE comes from your registry, but POSTGRES_IMAGE is unset — ${PG_IMAGE} is still fetched from Docker Hub"
     if profile_enabled replicas && [ -z "$(env_value CADDY_IMAGE)" ]; then

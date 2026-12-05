@@ -1,8 +1,12 @@
 """Run ensure_registry_login in a container, through a real terminal.
 
-    pty-run.py <repo-root> <config-has-ghcr: yes|no> <answer>
+    pty-run.py <repo-root> <has-stored-credential: yes|no> <line>…
 
-Prints what the operator would have seen, with the escape sequences removed.
+Each <line> is typed in turn when the script waits for input (the answer to
+"sign in again?", then the username, then the token — as many as the path
+takes). Prints what the operator would have seen, with the escape sequences
+removed. REGISTRY_ACCOUNT is passed through when set, and FAKE_LOGIN_RC=1
+makes the stubbed `docker login` refuse.
 
 A pty rather than a pipe because the code under test refuses a pipe deliberately
 — a question asked into one is a question nobody can answer, and waiting on it
@@ -17,10 +21,11 @@ import subprocess
 import sys
 import time
 
-root, has, answer = sys.argv[1], sys.argv[2], sys.argv[3]
+root, has, lines = sys.argv[1], sys.argv[2], sys.argv[3:]
 
 # A docker that answers the way a real one does at this point: logout always
-# works, and login succeeds — which is the whole point of the bug being tested.
+# works, and login succeeds — which is the whole point of the bug being tested —
+# unless FAKE_LOGIN_RC says the registry refused the robot account.
 INNER = r"""
 set -uo pipefail
 export HOME=/tmp/home
@@ -36,7 +41,7 @@ mkdir -p "${HOME}/.docker" /tmp/bin
   echo 'case "$1" in'
   echo '  compose) [ "$2" = version ] && exit 0 ;;'
   echo '  logout)  echo "Removing login credentials"; exit 0 ;;'
-  echo '  login)   echo "Login Succeeded"; exit 0 ;;'
+  echo '  login)   [ "${FAKE_LOGIN_RC:-0}" = 0 ] || { echo "unauthorized" >&2; exit 1; }; echo "Login Succeeded"; exit 0 ;;'
   echo 'esac'
   echo 'exit 0'
 } > /tmp/bin/docker
@@ -45,7 +50,7 @@ export PATH=/tmp/bin:$PATH
 : > /tmp/docker-calls
 
 if [ "${HAS}" = "yes" ]; then
-  printf '{"auths":{"ghcr.io":{"auth":"c3R1Yg=="}}}' > "${HOME}/.docker/config.json"
+  printf '{"auths":{"registry.meiksense.com":{"auth":"c3R1Yg=="}}}' > "${HOME}/.docker/config.json"
 else
   printf '{"auths":{}}' > "${HOME}/.docker/config.json"
 fi
@@ -61,6 +66,8 @@ cmd = [
     "docker", "run", "--rm", "-i", "-t",
     "-v", f"{root}:/w:ro", "-w", "/w",
     "-e", f"HAS={has}",
+    "-e", f"FAKE_LOGIN_RC={os.environ.get('FAKE_LOGIN_RC', '0')}",
+    *(["-e", f"REGISTRY_ACCOUNT={os.environ['REGISTRY_ACCOUNT']}"] if os.environ.get("REGISTRY_ACCOUNT") else []),
     "bash:5", "bash", "-c", INNER,
 ]
 
@@ -89,11 +96,10 @@ def drain(idle: float = 0.6, limit: float = 40) -> None:
         time.sleep(0.05)
 
 
-# The replace-it answer, then a username (Enter takes the default) and a token.
-# Enough answers for the longest path. A shorter one exits early and the pty
-# goes away mid-write; that is the run ending, not a failure, so it is caught
-# rather than allowed to abort before the transcript is printed.
-for line in (f"{answer}\n", "\n", "some-token\n"):
+# The lines in order. A path shorter than the list exits early and the pty goes
+# away mid-write; that is the run ending, not a failure, so it is caught rather
+# than allowed to abort before the transcript is printed.
+for line in (f"{l}\n" for l in lines):
     if proc.poll() is not None:
         break
     drain()

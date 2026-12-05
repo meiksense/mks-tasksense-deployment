@@ -70,7 +70,7 @@ fi
 # ── 2. the application's own verdict ─────────────────────────────────────────
 
 if ! IMAGE="$(app_test_image)"; then
-  printf '\n  \033[33mSKIPPED\033[0m the application check — %s is not here and GHCR_TOKEN is not set.\n' "$(app_test_image_name)"
+  printf '\n  \033[33mSKIPPED\033[0m the application check — %s is not here and REGISTRY_USERNAME / REGISTRY_TOKEN are not set.\n' "$(app_test_image_name)"
   printf '  Point at another build with TASKSENSE_TEST_IMAGE=… to run it.\n'
   finish
   exit $?

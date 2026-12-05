@@ -127,7 +127,7 @@ MIR="harbor.acme.invalid/tasksense"
 out="$(PATH="${WORK}/skopeo-bin:${PATH}" "${SANDBOX}/scripts/load-images.sh" --registry "${MIR}" 2>&1)"; rc=$?
 check "mirroring works with no compose/.env at all" "0" "${rc}"
 contains "the application, at the version the bundle ships" \
-  "skopeo copy --all docker://ghcr.io/meiksense/mks-tasksense:${V} docker://${MIR}/mks-tasksense:${V}" "$(docker_calls)"
+  "skopeo copy --all docker://registry.meiksense.com/tasksense/mks-tasksense:${V} docker://${MIR}/mks-tasksense:${V}" "$(docker_calls)"
 contains "and PostgreSQL, which an air-gapped host needs just as much — for backups too" \
   "skopeo copy --all docker://docker.io/library/postgres:17-alpine docker://${MIR}/postgres:17-alpine" "$(docker_calls)"
 contains "and the replicas profile's load balancer" "docker://${MIR}/caddy:2.10-alpine" "$(docker_calls)"
@@ -140,7 +140,7 @@ contains "the application's too" "TASKSENSE_IMAGE=${MIR}/mks-tasksense" "${out}"
 PATH="${WORK}/skopeo-bin:${PATH}" "${SANDBOX}/scripts/load-images.sh" --registry "${MIR}/" --version 2.4.2 \
   --postgres-version 17.6-alpine --with-v1-tools --mongo-version 7.0.14 >/dev/null 2>&1
 contains "--version and --postgres-version choose the tags" \
-  "skopeo copy --all docker://ghcr.io/meiksense/mks-tasksense:2.4.2 docker://${MIR}/mks-tasksense:2.4.2" "$(docker_calls)"
+  "skopeo copy --all docker://registry.meiksense.com/tasksense/mks-tasksense:2.4.2 docker://${MIR}/mks-tasksense:2.4.2" "$(docker_calls)"
 contains "a trailing slash on the registry is harmless" "docker://${MIR}/postgres:17.6-alpine" "$(docker_calls)"
 contains "--with-v1-tools adds MongoDB for the upgrade from the previous version" "docker://docker.io/library/mongo:7.0.14 docker://${MIR}/mongo:7.0.14" "$(docker_calls)"
 
@@ -225,14 +225,14 @@ chart: tasksense-${V}.tgz
 chartVersion: ${V}
 v1UpgradeTools: true
 images:
-  - ghcr.io/meiksense/mks-tasksense:${V}
+  - registry.meiksense.com/tasksense/mks-tasksense:${V}
   - postgres:17-alpine
   - mongo:7
 EOF
 (cd "${BUNDLE}" && { sha256sum images.tar manifest.yaml 2>/dev/null || shasum -a 256 images.tar manifest.yaml; } > checksums.sha256)
 out="$("${BUNDLE}/helm-airgap-load.sh" harbor.acme.invalid --dry-run 2>&1)"; rc=$?
 check "the loader verifies and plans without pushing" "0" "${rc}"
-contains "the application: host replaced, path kept" "ghcr.io/meiksense/mks-tasksense:${V} -> harbor.acme.invalid/meiksense/mks-tasksense:${V}" "${out}"
+contains "the application: host replaced, path kept" "registry.meiksense.com/tasksense/mks-tasksense:${V} -> harbor.acme.invalid/tasksense/mks-tasksense:${V}" "${out}"
 contains "PostgreSQL: a Docker Hub official image gains library/" "postgres:17-alpine -> harbor.acme.invalid/library/postgres:17-alpine" "${out}"
 contains "MongoDB too, when the bundle carries the tools for the upgrade from the previous version" "mongo:7 -> harbor.acme.invalid/library/mongo:7" "${out}"
 printf 'tampered' > "${BUNDLE}/images.tar"
