@@ -22,7 +22,7 @@
 # Optional — the TaskSense task (job `tasksense`, skipped while TASKSENSE_URL is unset):
 #   secret   TASKSENSE_TOKEN        API token allowed to edit the release task
 #   variable TASKSENSE_URL          https://<your TaskSense>
-#   variable TASKSENSE_DONE_STATUS  the release board's column id to move it to
+#   variable TASKSENSE_DONE_STATUS  the status to move it to, by name (e.g. Done) or id
 
 name: Chart
 
