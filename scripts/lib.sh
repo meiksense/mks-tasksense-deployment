@@ -47,7 +47,10 @@ APP_VOLUME="${APP_VOLUME:-tasksense-app-data}"
 POSTGRES_VOLUME="${POSTGRES_VOLUME:-tasksense-postgres-data}"
 # shellcheck disable=SC2034  # read by lib-v1.sh
 MONGO_VOLUME="${MONGO_VOLUME:-tasksense-mongo-data}"
-DEFAULT_IMAGE=ghcr.io/meiksense/mks-tasksense
+# Our registry (Harbor). The one host the scripts treat as "ours": only an
+# image from here needs a TaskSense registry credential.
+REGISTRY_HOST=registry.meiksense.com
+DEFAULT_IMAGE=${REGISTRY_HOST}/tasksense/mks-tasksense
 # The first release on PostgreSQL (Go), the oldest these files run. The
 # previous version (Node.js + MongoDB) ran 1.0.0 to 1.1.6, so a number below
 # this one is always that version's; one at or above it may be either
@@ -849,16 +852,23 @@ size_to_mb() {
 
 # ── Registry access ──────────────────────────────────────────────────────────
 
-# Where to ask for a registry token.
+# Where to ask for a registry robot account or a new token.
 SUPPORT_EMAIL="${SUPPORT_EMAIL:-info@meiksense.com}"
 
-# The account the tokens we issue belong to.
+# The robot account a customer's token belongs to.
 #
-# GHCR authenticates the token and ignores the username entirely — verified:
-# `docker login ghcr.io -u definitely-not-a-real-account` with a valid token
-# succeeds and the pull works, while a valid username with a bad token gets
-# `denied: denied`. So this is a default to save typing, not a credential.
-REGISTRY_ACCOUNT="${REGISTRY_ACCOUNT:-meiksense}"
+# Every customer gets its own pull-only robot account on our registry, named
+# `robot$<customer>`, and a token for it. The registry checks both: a valid
+# token under the wrong username is refused. So there is no useful default —
+# the username comes from the same email as the token. REGISTRY_ACCOUNT, when
+# set in the environment, is offered as the default instead of asking blank.
+#
+# The `$` in the name is literal. Keep it in a double-quoted variable here, and
+# in single quotes in any command shown to an operator, or a shell expands it.
+REGISTRY_ACCOUNT="${REGISTRY_ACCOUNT:-}"
+# The username to show in a command an operator copies: theirs when known,
+# else the placeholder. Callers put it in single quotes.
+registry_user_hint() { printf '%s' "${REGISTRY_ACCOUNT:-robot\$<customer>}"; }
 
 # The registry the configured image comes from. An image mirrored into your own
 # registry needs no token from us, so everything below skips.
@@ -896,29 +906,35 @@ prompt_registry_login() {
   if [ ! -t 0 ]; then
     die "not signed in to ${host}, and there is no terminal to ask on" \
         "Sign in first, then run this again:" \
-        "  echo \"\$TASKSENSE_REGISTRY_TOKEN\" | ${RUNTIME} login ${host} -u ${REGISTRY_ACCOUNT} --password-stdin"
+        "  echo \"\$TASKSENSE_REGISTRY_TOKEN\" | ${RUNTIME} login ${host} -u '$(registry_user_hint)' --password-stdin"
   fi
 
   step "Registry access"
   cat <<EOF
 
-  The TaskSense image is private. You need a registry token — it grants read
-  access to this one package and nothing else.
+  The TaskSense image is private. You need a registry username and token —
+  a pull-only robot account (robot\$<customer>) that reads TaskSense and
+  nothing else.
 
   ${C_BOLD}Do not have one yet?${C_OFF}  Ask at ${C_BOLD}${SUPPORT_EMAIL}${C_OFF}
   Include the organisation the licence is for, and who should receive it.
 
-  ${C_DIM}Already installed elsewhere? The same token works — it is per customer,
-  not per machine.${C_OFF}
+  ${C_DIM}Already installed elsewhere? The same username and token work — they
+  are per customer, not per machine.${C_OFF}
 
 EOF
 
-  # Defaulted, because it is not a credential and getting it "wrong" cannot
-  # fail. Asking for it as though it mattered invites somebody to type their own
-  # GitHub login, get denied for an unrelated reason, and spend the next ten
-  # minutes on the one field that has no effect.
-  read -r -p "  Username [${REGISTRY_ACCOUNT}]: " username
-  username="${username:-${REGISTRY_ACCOUNT}}"
+  # The registry checks the username, so it is asked for, not assumed. Only a
+  # REGISTRY_ACCOUNT set beforehand is offered as the default.
+  if [ -n "${REGISTRY_ACCOUNT}" ]; then
+    read -r -p "  Username [${REGISTRY_ACCOUNT}]: " username
+    username="${username:-${REGISTRY_ACCOUNT}}"
+  else
+    read -r -p "  Username (robot\$<customer>): " username
+  fi
+  [ -n "${username}" ] || die "no username given" \
+    "It is the robot account named in the email with your token, of the form robot\$<customer>." \
+    "Do not have one? Ask at ${SUPPORT_EMAIL}."
 
   # Silent: a token pasted into a terminal ends up in scrollback, and from
   # there into a screenshot in a ticket.
@@ -932,17 +948,17 @@ EOF
     return 0
   fi
 
-  # Only the token can be wrong. Naming the username here would send somebody to
-  # check a field the registry never looks at.
-  die "${host} rejected that token" \
-      "Check it was copied whole — they are long, and a truncated one fails exactly like an expired one." \
+  # The registry checks both, and its answer does not say which one is wrong.
+  die "${host} rejected that username or token" \
+      "The username is the robot account from the email, robot\$<customer>, typed exactly — the \$ included." \
+      "Check the token was copied whole — they are long, and a truncated one fails exactly like an expired one." \
       "If it has expired, ask for a replacement at ${SUPPORT_EMAIL}." \
       "See docs/13-REGISTRY-ACCESS.md."
 }
 
 # Called before pulling. Silent when a credential is already stored, or when the
 # image comes from somewhere that does not need one. The host defaults to the
-# configured image's; load-images.sh names ghcr.io explicitly, because it reads
+# configured image's; load-images.sh names ${REGISTRY_HOST} explicitly, because it reads
 # from there even when .env already points at the mirror it is filling.
 ensure_registry_login() {
   local host="${1:-}"
@@ -950,18 +966,19 @@ ensure_registry_login() {
 
   # Only our registry needs a token. A mirrored image is the customer's own
   # problem to authenticate, and they have already done it if it works.
-  if [ "${host}" != "ghcr.io" ]; then
+  if [ "${host}" != "${REGISTRY_HOST}" ]; then
     note "image comes from ${host} — no TaskSense token needed"
     return 0
   fi
 
   # A stored credential is not a working one.
   #
-  # Signing in to ghcr.io only proves the token is a token. Whether it can read
-  # *this* package is a separate question the registry does not answer until the
-  # pull — so a mistyped or wrong-scope token gets "Login Succeeded", is written
-  # to config.json, and then every later run reports the operator as signed in
-  # while nothing they do works. Say what is actually known, and offer the way out.
+  # Signing in only proves the robot account and its token are valid. Whether
+  # that account may read *this* project is a separate question the registry
+  # does not answer until the pull — so a robot without access to it gets
+  # "Login Succeeded", is written to config.json, and then every later run
+  # reports the operator as signed in while nothing they do works. Say what is
+  # actually known, and offer the way out.
   if have_registry_login "${host}"; then
     note "a credential for ${host} is already stored on this host"
     note "whether it can read this image only shows at the pull"

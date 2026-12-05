@@ -233,7 +233,7 @@ ui_step 3 9 "The image"
 ui_text "TaskSense ships as one container image. There are three ways to get it onto this host, and which one is right depends on what this network allows."
 
 ui_menu "How should the image get here?" \
-  "Pull from ghcr.io|needs a registry token from us, and a route out" \
+  "Pull from ${REGISTRY_HOST}|needs a registry username and token from us, and a route out" \
   "An offline archive|for a host with no route to the internet at all" \
   "Your own registry|you have already mirrored it into Harbor, Nexus, Quay"
 
@@ -242,8 +242,8 @@ case "${UI_CHOICE}" in
     # The token step, at the moment it is needed and not before. This is the
     # first thing that can stop an installation dead, and the error it produces
     # without help — "denied: denied" — is correct for the wrong audience:
-    # somebody who was emailed a token has no reason to know that `docker login`
-    # is the missing step, or which of three plausible usernames to use.
+    # somebody who was emailed a robot account and token has no reason to know
+    # that `docker login` is the missing step.
     ensure_registry_login
     ;;
   2)
@@ -311,26 +311,26 @@ if [ "${OFFLINE}" = "1" ]; then
     die "could not load the images" "See docs/13-REGISTRY-ACCESS.md."
   fi
 else
-  # The pull is where a bad token finally shows itself — `docker login` accepts
-  # one that cannot read this package — so a refusal here is offered a second
-  # try rather than ending the installation. Bounded, because an expired token
+  # The pull is where a wrong robot account finally shows itself — `docker
+  # login` accepts a valid one that has no access to this project — so a
+  # refusal here is offered a second try rather than ending the installation. Bounded, because an expired token
   # will not become valid by being typed again.
   PULL_ATTEMPT=1
   while ! ui_spinner "pulling ${IMAGE}" -- "${RUNTIME}" pull "${IMAGE}"; do
     ui_show_log 15
-    if [ "$(registry_host)" != "ghcr.io" ] || [ "${PULL_ATTEMPT}" -ge 3 ]; then
+    if [ "$(registry_host)" != "${REGISTRY_HOST}" ] || [ "${PULL_ATTEMPT}" -ge 3 ]; then
       die "could not pull ${IMAGE}" \
           "If the tag does not exist, check the releases page for the right version." \
-          "If access was denied, the token may have expired — ask at ${SUPPORT_EMAIL}." \
-          "If there is no route to ghcr.io, install from an archive instead." \
+          "If access was denied, the robot account may lack access or its token may have expired — ask at ${SUPPORT_EMAIL}." \
+          "If there is no route to ${REGISTRY_HOST}, install from an archive instead." \
           "See docs/13-REGISTRY-ACCESS.md."
     fi
     printf '\n'
-    ui_text "Signing in succeeded, so the credential is stored — but it cannot read this image. A token typed short, or issued for something else, looks exactly like this: the sign-in works and the pull does not."
-    ui_yesno "Try a different token?" y || die "stopped at the image" \
-      "Nothing was written. Ask for a token at ${SUPPORT_EMAIL} and run ./tasksense again."
-    "${RUNTIME}" logout ghcr.io >/dev/null 2>&1 || true
-    prompt_registry_login ghcr.io
+    ui_text "Signing in succeeded, so the credential is stored — but it cannot read this image. A robot account issued for something else looks exactly like this: the sign-in works and the pull does not."
+    ui_yesno "Try a different username and token?" y || die "stopped at the image" \
+      "Nothing was written. Ask for a robot account at ${SUPPORT_EMAIL} and run ./tasksense again."
+    "${RUNTIME}" logout "${REGISTRY_HOST}" >/dev/null 2>&1 || true
+    prompt_registry_login "${REGISTRY_HOST}"
     PULL_ATTEMPT=$((PULL_ATTEMPT + 1))
   done
 fi

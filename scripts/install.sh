@@ -2,7 +2,7 @@
 #
 # Installs TaskSense on this host, as compose/.env describes it.
 #
-#   ./scripts/install.sh                   pull the images (ghcr.io, or your mirror)
+#   ./scripts/install.sh                   pull the images (registry.meiksense.com, or your mirror)
 #   ./scripts/install.sh --offline         load them from ./images (offline bundle)
 #   ./scripts/install.sh --skip-preflight  you ran ./scripts/preflight.sh already
 #
@@ -78,7 +78,7 @@ else
   # the workers), with bundled-postgres the database, and with replicas the
   # load balancer (and, with bundled-redis, Redis).
   compose pull || die "could not pull the images" \
-    "If this host has no route to ghcr.io, install from the offline bundle:" \
+    "If this host has no route to ${REGISTRY_HOST}, install from the offline bundle:" \
     "  ./scripts/install.sh --offline" \
     "Or mirror the images into your own registry — docs/13-REGISTRY-ACCESS.md."
 fi

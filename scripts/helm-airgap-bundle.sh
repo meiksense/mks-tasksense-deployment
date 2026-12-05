@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Builds the offline bundle for a Helm install in a network that cannot reach
-# ghcr.io: the chart package, every image the chart references (the TaskSense
+# registry.meiksense.com: the chart package, every image the chart references (the TaskSense
 # image and the postgres image the backup Jobs run pg_dump from — plus, for the
 # upgrade from the previous version, the mongo image its mongodump Job uses), the OpenShift
 # overlay, the loader, a manifest with image digests, and SHA-256 checksums of
@@ -11,7 +11,7 @@
 #
 #   --version <v>         TaskSense version to bundle (default: the chart's appVersion)
 #   --chart-version <v>   chart version to stamp into the package (default: Chart.yaml)
-#   --from-oci            pull the published chart (oci://ghcr.io/meiksense/charts/tasksense)
+#   --from-oci            pull the published chart (oci://registry.meiksense.com/tasksense/charts/tasksense)
 #                         instead of packaging ./helm/tasksense
 #   --backup-image <ref>  pg_dump image (default: backup.image in values.yaml, postgres:17-alpine)
 #   --with-v1-tools       also the image of the previous version's backup Job (default:
@@ -21,9 +21,10 @@
 #   --platform <p>        image platform (default linux/amd64 — what the cluster nodes run)
 #   -o, --out <dir>       where the bundle goes (default ./dist)
 #
-# Run it on a machine with internet access that is signed in to the registry:
-#   echo "$TOKEN" | docker login ghcr.io -u meiksense --password-stdin
-#   echo "$TOKEN" | helm registry login ghcr.io -u meiksense --password-stdin   (--from-oci)
+# Run it on a machine with internet access that is signed in to the registry
+# with your robot account (single quotes keep the `$` in its name):
+#   echo "$TOKEN" | docker login registry.meiksense.com -u 'robot$<customer>' --password-stdin
+#   echo "$TOKEN" | helm registry login registry.meiksense.com -u 'robot$<customer>' --password-stdin   (--from-oci)
 #
 # Inside the network, scripts/helm-airgap-load.sh (shipped in the bundle) checks
 # the checksums and pushes the images to your registry under the same paths the
@@ -33,9 +34,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHART_DIR="${ROOT_DIR}/helm/tasksense"
-OCI_CHART="oci://ghcr.io/meiksense/charts/tasksense"
-APP_IMAGE_REPO="ghcr.io/meiksense/mks-tasksense"
-REGISTRY_ACCOUNT="meiksense"
+# REGISTRY_HOST, DEFAULT_IMAGE and registry_user_hint. Sourced before this
+# script's own die and step, which replace lib.sh's.
+# shellcheck source=lib.sh
+. "${ROOT_DIR}/scripts/lib.sh"
+OCI_CHART="oci://${REGISTRY_HOST}/tasksense/charts/tasksense"
+APP_IMAGE_REPO="${DEFAULT_IMAGE}"
 
 VERSION=""
 CHART_VERSION=""
@@ -59,7 +63,7 @@ while [ $# -gt 0 ]; do
     --mongo-image)   MONGO_IMAGE="${2:?--mongo-image needs a value}"; WITH_V1=1; shift 2 ;;
     --platform)      PLATFORM="${2:?--platform needs a value}"; shift 2 ;;
     -o|--out)        OUT_DIR="${2:?--out needs a value}"; shift 2 ;;
-    -h|--help)       sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)       sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)               die "unknown argument: $1" "Run with --help." ;;
   esac
 done
@@ -116,7 +120,7 @@ CHART_TGZ="tasksense-${CHART_VERSION}.tgz"
 if [ "${FROM_OCI}" = "1" ]; then
   step "pull ${OCI_CHART} --version ${CHART_VERSION}"
   helm pull "${OCI_CHART}" --version "${CHART_VERSION}" -d "${STAGE}" >/dev/null \
-    || die "helm pull failed" "Sign in first: helm registry login ghcr.io -u ${REGISTRY_ACCOUNT} --password-stdin"
+    || die "helm pull failed" "Sign in first: helm registry login ${REGISTRY_HOST} -u '$(registry_user_hint)' --password-stdin"
 else
   step "package ${CHART_DIR}"
   helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null \
@@ -136,8 +140,8 @@ for image in "${IMAGES[@]}"; do
   step "pull ${image} (${PLATFORM})"
   docker pull --quiet --platform "${PLATFORM}" "${image}" >/dev/null \
     || die "docker pull ${image} failed" \
-      "Signed in?  echo \"\$TOKEN\" | docker login ghcr.io -u ${REGISTRY_ACCOUNT} --password-stdin" \
-      "No token yet? Ask info@meiksense.com (docs/13-REGISTRY-ACCESS.md)."
+      "Signed in?  echo \"\$TOKEN\" | docker login ${REGISTRY_HOST} -u '$(registry_user_hint)' --password-stdin" \
+      "No robot account yet? Ask ${SUPPORT_EMAIL} (docs/13-REGISTRY-ACCESS.md)."
 done
 
 step "save images.tar"

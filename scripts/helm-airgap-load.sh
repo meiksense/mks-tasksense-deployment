@@ -15,9 +15,9 @@
 #
 # Retag rule — the same one the chart applies with global.imageRegistry, so the
 # two always agree:
-#   ghcr.io/meiksense/mks-tasksense:1.1.0  ->  <registry>/meiksense/mks-tasksense:1.1.0  (source host replaced)
-#   postgres:17-alpine                     ->  <registry>/library/postgres:17-alpine     (Docker Hub official image)
-#   mongo:7                                ->  <registry>/library/mongo:7                (bundles built --with-v1-tools)
+#   registry.meiksense.com/tasksense/mks-tasksense:1.1.0  ->  <registry>/tasksense/mks-tasksense:1.1.0  (source host replaced)
+#   postgres:17-alpine                                    ->  <registry>/library/postgres:17-alpine    (Docker Hub official image)
+#   mongo:7                                               ->  <registry>/library/mongo:7               (bundles built --with-v1-tools)
 #
 # Works with docker, podman, or skopeo alone (no daemon needed): whichever is
 # installed, in that order. Exit 0 = everything pushed.
