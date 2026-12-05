@@ -170,7 +170,7 @@ certs.existing*, a pre-created ServiceAccount) already exists and is used as is.
 Image reference with the air-gap registry override.
 Call with (dict "root" $ "image" .Values.image "default" "<tag>").
 With global.imageRegistry set, the source registry HOST is replaced and the
-repository path kept (ghcr.io/meiksense/mks-tasksense -> <reg>/meiksense/mks-tasksense);
+repository path kept (registry.meiksense.com/tasksense/mks-tasksense -> <reg>/tasksense/mks-tasksense);
 plain Docker Hub names gain library/ (postgres -> <reg>/library/postgres). This is the
 rule scripts/helm-airgap-load.sh retags with — change both or neither.
 */}}

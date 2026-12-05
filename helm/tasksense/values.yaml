@@ -1,6 +1,6 @@
 # TaskSense — Helm values (chart 1.1.0).
 #
-#   helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.1.0 \
+#   helm install tasksense oci://registry.meiksense.com/tasksense/charts/tasksense --version 1.1.0 \
 #     -n tasksense -f my-values.yaml --wait --timeout 2h
 #
 # OpenShift: put the overlay FIRST so your own file wins over it:
@@ -28,13 +28,13 @@
 global:
   # Air-gap / internal mirror. Replaces the registry HOST of every image and
   # keeps the repository path; Docker Hub official images gain `library/`:
-  #   harbor.corp.internal + ghcr.io/meiksense/mks-tasksense -> harbor.corp.internal/meiksense/mks-tasksense
-  #   harbor.corp.internal + postgres                       -> harbor.corp.internal/library/postgres
+  #   harbor.corp.internal + registry.meiksense.com/tasksense/mks-tasksense -> harbor.corp.internal/tasksense/mks-tasksense
+  #   harbor.corp.internal + postgres                                      -> harbor.corp.internal/library/postgres
   # scripts/helm-airgap-load.sh pushes the offline bundle with exactly this rule.
   imageRegistry: ""
 
 image:
-  repository: ghcr.io/meiksense/mks-tasksense
+  repository: registry.meiksense.com/tasksense/mks-tasksense
   # Pin it. Empty means .Chart.AppVersion — a version that exists, never
   # `latest`.
   tag: ""
@@ -42,20 +42,24 @@ image:
   digest: ""
   pullPolicy: IfNotPresent
 
-# Pull secrets for the private registry. Create it first (docs/13-REGISTRY-ACCESS.md):
-#   kubectl create secret docker-registry ghcr -n tasksense \
-#     --docker-server=ghcr.io --docker-username=meiksense --docker-password=<token>
+# Pull secrets for the private registry. Create it first with your robot
+# account — single quotes keep the `$` in its name (docs/13-REGISTRY-ACCESS.md):
+#   kubectl create secret docker-registry meiksense-registry -n tasksense \
+#     --docker-server=registry.meiksense.com \
+#     --docker-username='robot$<customer>' --docker-password='<token>'
 # Entries may be names or {name: …}. Set [] for a registry that needs none.
 imagePullSecrets:
-  - name: ghcr
+  - name: meiksense-registry
 
 # Evaluation convenience: render a dockerconfigjson pull secret from inline
 # credentials (added to imagePullSecrets automatically). Production installs
 # create the secret themselves and keep the token out of the release.
+# username is your robot account (robot$<customer>) and has no default: the
+# registry checks it, and create=true refuses to render without it.
 imageCredentials:
   create: false
-  registry: ghcr.io
-  username: meiksense
+  registry: registry.meiksense.com
+  username: ""
   password: ""
 
 # ── Required ─────────────────────────────────────────────────────────────────
