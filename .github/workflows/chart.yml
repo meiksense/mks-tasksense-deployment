@@ -1,31 +1,38 @@
-# Publishes the Helm chart when a version tag is pushed.
+# Publishes the Helm chart when the deployment release is published.
 #
-# The tag must be v<version> of helm/tasksense/Chart.yaml: the chart is
-# packaged from this repository at that tag, pushed to our registry as an OCI
-# artifact, signed with cosign (key-based, like the application image), so
-# `cosign verify --key cosign.pub` works on it the same way, and then the
-# GitHub release for the tag is created.
+# The application's release pipeline (mks-tasksense, after a production
+# release) prepares branch release/v<x.y.z> here — the version stamped into
+# Chart.yaml and .env.example — and hands a person a link to this
+# repository's pre-filled "new release" page. Publishing that release creates
+# the tag v<x.y.z> on the branch and runs this workflow:
 #
-#   tag v<version>         → oci://registry.meiksense.com/tasksense/charts/tasksense
-#   manual run, test path  → a test path of the same registry, never the customer one
+#   package the chart at the tag (version and appVersion = the tag's version)
+#   → push to oci://registry.meiksense.com/tasksense/charts/tasksense
+#   → sign with cosign (key-based, like the image: `cosign verify --key cosign.pub`)
+#   → add the chart to the release notes, delete the release/v<x.y.z> branch
+#   → optional: move the release's TaskSense task on (job `tasksense`)
 #
-# The application's release command pushes the tag together with its own.
+# A manual run can publish to the test path instead of the customer one.
 #
 # Required secrets:
 #   HARBOR_USERNAME     a robot account allowed to push the chart (robot$…)
 #   HARBOR_TOKEN        its token
 #   COSIGN_PRIVATE_KEY  the cosign private key (PEM) the images are signed with
 #   COSIGN_PASSWORD     its password
+# Optional — the TaskSense task (job `tasksense`, skipped while TASKSENSE_URL is unset):
+#   secret   TASKSENSE_TOKEN        API token allowed to edit the release task
+#   variable TASKSENSE_URL          https://<your TaskSense>
+#   variable TASKSENSE_DONE_STATUS  the status to move it to, by name (e.g. Done) or id
 
 name: Chart
 
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish the chart for (v<Chart.yaml version>)"
+        description: "Release tag to publish the chart for (v<x.y.z>, the TaskSense version)"
         required: true
       prerelease:
         description: "Push to the test path instead of the customer one"
@@ -33,10 +40,10 @@ on:
         default: true
 
 permissions:
-  contents: write # creates the GitHub release for the tag
+  contents: write # edits the release notes, deletes the release branch
 
 concurrency:
-  group: chart-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  group: chart-${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
 
 env:
@@ -44,32 +51,28 @@ env:
 
 jobs:
   publish:
+    name: Publish the chart
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
 
       - uses: azure/setup-helm@v4
 
       - uses: sigstore/cosign-installer@v3
 
-      - name: the tag matches Chart.yaml
+      - name: version from the tag
         id: version
         env:
-          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
           PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}
         run: |
           set -euo pipefail
-          chart_version="$(awk '$1 == "version:" { gsub(/"/, "", $2); print $2; exit }' helm/tasksense/Chart.yaml)"
-          case "${TAG}" in
-            v[0-9]*.[0-9]*.[0-9]*) ;;
-            *) echo "::error::the release tag ${TAG} is not v<semver>"; exit 1 ;;
-          esac
-          if [ "${TAG#v}" != "${chart_version}" ]; then
-            echo "::error::the release tag ${TAG} does not match helm/tasksense/Chart.yaml version ${chart_version} — bump Chart.yaml, or tag v${chart_version}"
-            exit 1
-          fi
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the release tag ${TAG} is not v<x.y.z>"; exit 1; }
+          chart_version="${TAG#v}"
           if [ "${PRERELEASE}" = "true" ]; then
             repo="oci://${REGISTRY}/meiksense-test/charts"
           else
@@ -89,10 +92,12 @@ jobs:
           fi
 
       - name: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           helm lint --strict helm/tasksense -f helm/tasksense/ci/default-values.yaml
-          helm package helm/tasksense -d dist
+          helm package helm/tasksense -d dist --version "${VERSION}" --app-version "${VERSION}"
 
       - name: push
         id: push
@@ -130,18 +135,51 @@ jobs:
           cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${REF}"
           echo "signed ${REF}"
 
-      - if: github.event_name == 'push'
-        name: GitHub release
+      - if: github.event_name == 'release'
+        name: Release notes and the release branch
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
           VERSION: ${{ steps.version.outputs.version }}
           REF: ${{ steps.push.outputs.ref }}
         run: |
           set -euo pipefail
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            echo "release ${TAG} already exists"
-          else
-            gh release create "${TAG}" --verify-tag --latest --title "TaskSense ${VERSION}" \
-              --notes "Helm chart: \`oci://${REF%@*}\` version ${VERSION} (signed, \`${REF#*@}\`)" --generate-notes
+          gh release view "${TAG}" --json body -q .body > notes.md
+          printf '\n\n**Chart** `oci://%s` version %s (signed, `%s`)\n' "${REF%@*}" "${VERSION}" "${REF#*@}" >> notes.md
+          gh release edit "${TAG}" --notes-file notes.md
+          # The tag keeps the release commit; the branch has served its purpose.
+          if gh api "repos/${GH_REPO}/git/ref/heads/release/${TAG}" > /dev/null 2>&1; then
+            gh api -X DELETE "repos/${GH_REPO}/git/refs/heads/release/${TAG}"
+            echo "deleted branch release/${TAG}"
+          fi
+          {
+            echo "## Chart ${VERSION} published"
+            echo
+            echo "\`helm upgrade tasksense oci://${REF%@*} --version ${VERSION}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Optional: move the release's TaskSense task on. Remove this job (or unset
+  # TASKSENSE_URL) to switch it off.
+  tasksense:
+    name: TaskSense task
+    needs: publish
+    if: github.event_name == 'release' && vars.TASKSENSE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TASKSENSE_URL: ${{ vars.TASKSENSE_URL }}
+      TASKSENSE_TOKEN: ${{ secrets.TASKSENSE_TOKEN }}
+      TASKSENSE_DONE_STATUS: ${{ vars.TASKSENSE_DONE_STATUS }}
+      VERSION: ${{ needs.publish.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+      - name: Move the release task
+        run: |
+          set -euo pipefail
+          key="$(scripts/ci/tasksense.sh move-release-task)"
+          if [ -n "${key}" ]; then
+            echo "TaskSense task **${key}** moved to the release board's next column." >> "$GITHUB_STEP_SUMMARY"
           fi
