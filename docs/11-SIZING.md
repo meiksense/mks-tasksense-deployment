@@ -1,6 +1,6 @@
 # Sizing
 
-TaskSense 2.0 is a set of small Go processes in front of PostgreSQL. The
+TaskSense is a set of small Go processes in front of PostgreSQL. The
 processes need little: an API process typically uses **256–512 MiB** and is
 given a limit of 1–2 GiB. What needs memory, CPU and fast disk is
 **PostgreSQL**, and what needs space is **attachments**. Size the database
@@ -13,7 +13,7 @@ Up to about 1 000 users one API process is enough. Beyond that the API runs as
 "Users" below means people with accounts. Concurrency is what costs resources,
 and in practice about a fifth of a team is active at once.
 
-Applies to **TaskSense 2.0.0** and later.
+Applies to **TaskSense 1.1.0** and later.
 
 ---
 
@@ -27,7 +27,7 @@ Applies to **TaskSense 2.0.0** and later.
 | **XL** *(estimate)* | about 1 000 – 10 000 | Kubernetes, or one large Compose host with `replicas` | several API processes, each as above; Helm `replicaCount` or the autoscaler | Your own PostgreSQL, *large* in [the PostgreSQL table](#postgresql) |
 | more | — | — | — | Talk to us |
 
-**XL is an estimate.** TaskSense 2.0 has not yet been load-tested with several
+**XL is an estimate.** TaskSense has not yet been load-tested with several
 processes at that scale. Size a pilot from the row, watch the metrics under
 [When to grow](#when-to-grow), and adjust.
 
@@ -42,8 +42,9 @@ ample (`SYNC_CPU_LIMIT`, `SYNC_MEMORY_LIMIT`, `SYNC_HEAP_MB`; Helm
 
 The **automation worker** (Helm, off by default) and the **import worker**
 (`import-worker` profile, `worker.enabled`) are processes of the same size.
-The Jira site-backup (`entities.xml`) import is not yet available in 2.0.0; it
-follows in 2.x, and the import worker has nothing to land until then.
+The Jira site-backup (`entities.xml`) import is not yet available in 1.1.0; it
+follows in a later release, and the import worker has nothing to land until
+then.
 
 **Helm** uses the same numbers: `resources.limits.memory` and `heapMb` for the
 API, `jiraSync.resources` / `jiraSync.heapMb`, `worker.resources` /
@@ -130,9 +131,10 @@ memory and `shared_buffers` together, keeping the 25 % rule.
 
 ---
 
-## The upgrade from 1.x
+## The upgrade from the previous version
 
-The 1.x → 2.0 upgrade copies every workspace from MongoDB into PostgreSQL
+The upgrade from the previous version (Node.js + MongoDB) to TaskSense 1.1.0
+copies every workspace from MongoDB into PostgreSQL
 ([08-UPGRADE](08-UPGRADE.md#the-import)). Plan for it:
 
 | | |
@@ -140,7 +142,7 @@ The 1.x → 2.0 upgrade copies every workspace from MongoDB into PostgreSQL
 | PostgreSQL disk | comparable to the MongoDB data it replaces, plus the indexes. Measure it on a rehearsal rather than guessing. |
 | Time | about **1–1.5 hours for 2 million tasks and 40 million history rows** in one run; smaller installations take minutes. Rehearse on a copy to measure yours. |
 | Re-runs | the import is resumable at any batch, and a re-run over the same source copies only what changed — so a rehearsal followed by a final run keeps the cutover window short. |
-| Docker data root (Compose) | room for the 1.x backup `upgrade.sh` takes first (database dump + attachments + configuration), and for the 1.x MongoDB volume `tasksense-mongo-data`, which stays on disk untouched until you remove it. |
+| Docker data root (Compose) | room for the previous version's backup `upgrade.sh` takes first (database dump + attachments + configuration), and for its MongoDB volume `tasksense-mongo-data`, which stays on disk untouched until you remove it. |
 
 ---
 

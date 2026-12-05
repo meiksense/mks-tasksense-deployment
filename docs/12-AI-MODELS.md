@@ -1,9 +1,10 @@
 # AI features on an internal model
 
 Optional, and off unless you configure them. Everything else in TaskSense works
-without them. Applies to **TaskSense 2.0.0** and later; nothing here changed
-from 1.x, and a provider connected in 1.x carries over with its key as long as
-`STORAGE_SECRET` is the 1.x value
+without them. Applies to **TaskSense 1.1.0** and later; nothing here changed
+from the previous version (Node.js + MongoDB), and a provider connected there
+carries over with its key as long as `STORAGE_SECRET` is the previous version's
+value
 ([08-UPGRADE](08-UPGRADE.md#storage_secret-carries-over)).
 
 **No data leaves your network.** You point the product at a model endpoint you
@@ -27,7 +28,7 @@ The model never runs a command, never touches the file system, and never calls
 anything but the endpoint you configured.
 
 > **Tool-using execution is not available.** No sandbox ships with TaskSense,
-> and 2.0 contains no execution backend: `AGENT_EXECUTOR=off` is the only
+> and TaskSense contains no execution backend: `AGENT_EXECUTOR=off` is the only
 > supported value. Any other value is logged as an error at startup and
 > execution stays off, `preflight.sh` fails on it, and neither the wizard nor
 > the Helm chart sets it.

@@ -22,8 +22,8 @@
 #
 # This is the disaster-recovery path. The application's own nightly
 # per-workspace archives exclude credentials and file contents; they cannot
-# rebuild an installation. This can. (A 1.x archive — a mongodump — restores
-# only into 1.x.) The archive holds the database and, unless
+# rebuild an installation. This can. (An archive of the previous version — a
+# mongodump — restores only into that version.) The archive holds the database and, unless
 # --no-config, STORAGE_SECRET: store it where you would store a database dump
 # (docs/07-BACKUP-DR.md).
 
@@ -139,7 +139,7 @@ fi
 DB_BYTES="$(wc -c < "${STAGE}/postgres.dump" | tr -d ' ')"
 # A dump of an empty database is a few kilobytes of header and catalogue: one
 # that "succeeded" with no schema in it — the wrong database, most often — must
-# not pass as a backup. 2.0's schema alone is well above this.
+# not pass as a backup. The schema alone is well above this.
 [ "${DB_BYTES}" -gt 8192 ] || die "the dump of ${DB} is only ${DB_BYTES} bytes — refusing to write a backup that cannot restore" \
   "Is ${DB} the database the application uses? Has it been migrated (./scripts/install.sh)?"
 ok "database dumped ($((DB_BYTES / 1024)) KB compressed)"

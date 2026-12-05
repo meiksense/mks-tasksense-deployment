@@ -1,9 +1,11 @@
 # Environment reference
 
-Every setting TaskSense 2.0 reads, grouped by what it is for: whether you must
-set it, its default, what it does, and what we recommend for production.
-Settings new in 2.0 say so; everything else kept its 1.x name and meaning. The
-map from a 1.x configuration is at the end: [Settings from 1.x](#settings-from-1x).
+Every setting TaskSense 1.1.0 and later read, grouped by what it is for:
+whether you must set it, its default, what it does, and what we recommend for
+production. Settings new in 1.1.0 say so; everything else kept the name and
+meaning it had in the previous version (Node.js + MongoDB). The map from a
+configuration of the previous version is at the end:
+[Settings from the previous version](#settings-from-the-previous-version).
 
 - **Docker Compose:** all of these go in `compose/.env` (copy
   `compose/.env.example`). You never edit `docker-compose.yml`.
@@ -34,8 +36,8 @@ name is not reported — `./scripts/preflight.sh` catches the common ones
 (placeholders left in, duplicated keys, inconsistent profiles).
 
 Durations (`DB_STATEMENT_TIMEOUT`, `HTTP_REQUEST_TIMEOUT`, …) take Go's form —
-`30s`, `5m`, `1h30m` — or a bare number of milliseconds, as 1.x's `*_MS`
-variables did.
+`30s`, `5m`, `1h30m` — or a bare number of milliseconds, as the previous version's
+`*_MS` variables did.
 
 In the **Required** column: **yes** means no default exists and the
 installation does not start without it; **bundled** means required only with
@@ -50,12 +52,12 @@ blank, the default is the recommendation.
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `TASKSENSE_VERSION` | yes | `2.0.0` in `.env.example` | The release to run. Pin it; never `latest` — a restart could move you to another version. The release stamps the real version into `.env.example`. | The version approved by change control |
+| `TASKSENSE_VERSION` | yes | `1.1.0` in `.env.example` | The release to run. Pin it; never `latest` — a restart could move you to another version. The release stamps the real version into `.env.example`. | The version approved by change control |
 | `TASKSENSE_IMAGE` | — | `ghcr.io/meiksense/mks-tasksense` | Image repository. Set it when you mirror into your own registry. | `harbor.corp.internal/tasksense/mks-tasksense` if mirrored |
-| `POSTGRES_IMAGE` / `POSTGRES_VERSION` | — | `postgres` / `17-alpine` | *New in 2.0.* The bundled PostgreSQL, and the throwaway tools container `backup.sh` and `restore.sh` run `pg_dump` / `pg_restore` in for your own database. Mirror it even if you use your own PostgreSQL. | Your mirror, if you set `TASKSENSE_IMAGE`; pin a minor (`17.6-alpine`) for reproducible images |
-| `COMPOSE_PROFILES` | yes | `bundled-postgres,jira-sync` | Which optional services run. `bundled-postgres`: the PostgreSQL container. `jira-sync`: the separate Jira sync worker (with `JIRA_SYNC_RUNNER=external`). `import-worker`: the separate import process. `replicas`: several API processes behind a bundled load balancer (`docker-compose.replicas.yml`). `bundled-redis`: kept from 1.x, not used by 2.0. `v1-mongo`: the 1.x bundled MongoDB, started only to read it during the upgrade import. Comma-separated; empty runs none of them. | `bundled-postgres,jira-sync` for a small installation; `jira-sync` alone with your own PostgreSQL; add `replicas` for several API processes |
-| `MONGO_IMAGE` / `MONGO_VERSION` | — | `mongo` / `7` | Only for the `v1-mongo` profile: the 1.x MongoDB the upgrade import reads. Unused otherwise. | Your mirror, during the upgrade |
-| `REDIS_IMAGE` / `REDIS_VERSION` | — | `redis` / `7-alpine` | The bundled Redis (`bundled-redis`) — [kept, not used by 2.0](#redis--kept-not-used-by-20). | |
+| `POSTGRES_IMAGE` / `POSTGRES_VERSION` | — | `postgres` / `17-alpine` | *New in 1.1.0.* The bundled PostgreSQL, and the throwaway tools container `backup.sh` and `restore.sh` run `pg_dump` / `pg_restore` in for your own database. Mirror it even if you use your own PostgreSQL. | Your mirror, if you set `TASKSENSE_IMAGE`; pin a minor (`17.6-alpine`) for reproducible images |
+| `COMPOSE_PROFILES` | yes | `bundled-postgres,jira-sync` | Which optional services run. `bundled-postgres`: the PostgreSQL container. `jira-sync`: the separate Jira sync worker (with `JIRA_SYNC_RUNNER=external`). `import-worker`: the separate import process. `replicas`: several API processes behind a bundled load balancer (`docker-compose.replicas.yml`). `bundled-redis`: kept from the previous version, not used. `v1-mongo`: the previous version's bundled MongoDB, started only to read it during the upgrade import. Comma-separated; empty runs none of them. | `bundled-postgres,jira-sync` for a small installation; `jira-sync` alone with your own PostgreSQL; add `replicas` for several API processes |
+| `MONGO_IMAGE` / `MONGO_VERSION` | — | `mongo` / `7` | Only for the `v1-mongo` profile: the previous version's MongoDB the upgrade import reads. Unused otherwise. | Your mirror, during the upgrade |
+| `REDIS_IMAGE` / `REDIS_VERSION` | — | `redis` / `7-alpine` | The bundled Redis (`bundled-redis`) — [kept, not used](#redis--kept-not-used). | |
 | `CADDY_IMAGE` / `CADDY_VERSION` | — | `caddy` / `2.10-alpine` | The load balancer of the `replicas` profile (`tasksense-lb`). | Your mirror, if you set `TASKSENSE_IMAGE` |
 
 > **`COMPOSE_PROFILES` and `DATABASE_URL` go together.** `bundled-postgres`
@@ -73,22 +75,23 @@ blank, the default is the recommendation.
 | `BIND_ADDRESS` *(Compose)* | — | `127.0.0.1` | Host interface the application port is published on. Loopback means only a proxy on this host reaches it. | Keep `127.0.0.1`; if the proxy is another host, that host's interface plus a firewall rule |
 | `HTTP_PORT` *(Compose)* | — | `3000` | Host port. The container always listens on 3000. With `replicas` the load balancer (`tasksense-lb`) holds it instead and the app containers publish nothing. | |
 | `TRUST_PROXY` | — | `1`; `2` with the Compose `replicas` profile | How many reverse proxies in front of the API to believe about the client's address (`X-Forwarded-For`): every proxy that appends to it. `0`–`5`. Too few makes every client look like the proxy — one rate-limit bucket for the whole installation; too many lets a client choose its address. Helm: `config.trustProxy`. [15-SCALING-AND-HA](15-SCALING-AND-HA.md#trust_proxy-how-many-proxies-to-believe) | `1` behind one proxy; `2` behind the host proxy and `tasksense-lb`; one more for each further load balancer that appends |
-| `RATE_LIMIT_SYNC` | — | `1s` | *New after 2.0.0 (earlier versions write every request).* How often each process writes its rate-limit counts to the shared counters in PostgreSQL. A process counts requests in memory and writes every caller that moved in one statement per interval, instead of one database write per request: within one process a limit, its headers and its 429 are exact, and another process's requests count within the interval. `0` or `off` writes every request as it comes. At most `10s`. Sign-in routes and routes with limits of their own are always counted request by request. A stopping process writes what it counted before it exits. Compose: `compose/.env`; Helm: `extraEnv`. | |
-| `HTTP_BODY_LIMIT_BYTES` | — | `10485760` (10 MiB) | *New in 2.0.* Largest JSON request body. Uploads are not bound by it: they stream under their own caps ([section 9](#9-files-and-uploads)). At least `1024`. | |
-| `HTTP_REQUEST_TIMEOUT` | — | `60s` | *New in 2.0.* Ceiling for an ordinary API request. Uploads, downloads and live-update streams have their own. | |
-| `SHUTDOWN_TIMEOUT` | — | `25s` | *New in 2.0.* How long a stopping process lets requests in flight finish before it exits. Keep it below the platform's grace period (Compose `stop_grace_period`, Helm `terminationGracePeriodSeconds`). | |
-| `NODE_USE_ENV_PROXY` | with an outbound proxy | — | `1` (exactly) sends the application's own outbound HTTP calls — Jira and Confluence, outgoing webhooks, a model provider, object storage, an identity provider — through the proxy below. Without it they connect directly. The same switch as in 1.x. Compose: `compose/.env`; Helm: `extraEnv`. | `1` when the hosts reach the outside only through a proxy |
-| `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` | with an outbound proxy | — | The forward proxy, e.g. `http://proxy.corp.internal:3128` — `https://` destinations use `HTTPS_PROXY`, or `HTTP_PROXY` when it is unset — and, comma-separated, what bypasses it: `.corp.internal` for every host under that domain, a plain name for that host only, `host:port` for one port, `*` for everything. Read only with `NODE_USE_ENV_PROXY=1`, with the same rules as 1.x. | `NO_PROXY` with `localhost,127.0.0.1` and every internal host the application calls (object storage, identity provider, an internal Jira) |
+| `RATE_LIMIT_SYNC` | — | `1s` | *New in 1.1.0.* How often each process writes its rate-limit counts to the shared counters in PostgreSQL. A process counts requests in memory and writes every caller that moved in one statement per interval, instead of one database write per request: within one process a limit, its headers and its 429 are exact, and another process's requests count within the interval. `0` or `off` writes every request as it comes. At most `10s`. Sign-in routes and routes with limits of their own are always counted request by request. A stopping process writes what it counted before it exits. Compose: `compose/.env`; Helm: `extraEnv`. | |
+| `HTTP_BODY_LIMIT_BYTES` | — | `10485760` (10 MiB) | *New in 1.1.0.* Largest JSON request body. Uploads are not bound by it: they stream under their own caps ([section 9](#9-files-and-uploads)). At least `1024`. | |
+| `HTTP_REQUEST_TIMEOUT` | — | `60s` | *New in 1.1.0.* Ceiling for an ordinary API request. Uploads, downloads and live-update streams have their own. | |
+| `SHUTDOWN_TIMEOUT` | — | `25s` | *New in 1.1.0.* How long a stopping process lets requests in flight finish before it exits. Keep it below the platform's grace period (Compose `stop_grace_period`, Helm `terminationGracePeriodSeconds`). | |
+| `NODE_USE_ENV_PROXY` | with an outbound proxy | — | `1` (exactly) sends the application's own outbound HTTP calls — Jira and Confluence, outgoing webhooks, a model provider, object storage, an identity provider — through the proxy below. Without it they connect directly. The same switch as in the previous version. Compose: `compose/.env`; Helm: `extraEnv`. | `1` when the hosts reach the outside only through a proxy |
+| `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` | with an outbound proxy | — | The forward proxy, e.g. `http://proxy.corp.internal:3128` — `https://` destinations use `HTTPS_PROXY`, or `HTTP_PROXY` when it is unset — and, comma-separated, what bypasses it: `.corp.internal` for every host under that domain, a plain name for that host only, `host:port` for one port, `*` for everything. Read only with `NODE_USE_ENV_PROXY=1`, with the same rules as the previous version. | `NO_PROXY` with `localhost,127.0.0.1` and every internal host the application calls (object storage, identity provider, an internal Jira) |
 
 Behind a proxy the egress guard still judges every destination before the
 request leaves, never the proxy: the destination's name must resolve from the
-hosts or pods, as in 1.x, or the host must be in `EGRESS_ALLOWLIST`.
+hosts or pods, as in the previous version, or the host must be in
+`EGRESS_ALLOWLIST`.
 
 ## 3. Secrets and licence
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `STORAGE_SECRET` | yes | — | At least 32 characters. Root key for every credential stored in the database: LDAP bind passwords, SMTP, object storage, model-provider keys, webhook secrets (AES-256-GCM, one derived key per purpose). **Not recoverable, and there is no re-encryption tool** — changing it means re-entering those credentials. **On an upgrade from 1.x it must be the 1.x value** ([08-UPGRADE](08-UPGRADE.md#storage_secret-carries-over)). | `openssl rand -base64 32`, kept in your secrets vault next to the database backups |
+| `STORAGE_SECRET` | yes | — | At least 32 characters. Root key for every credential stored in the database: LDAP bind passwords, SMTP, object storage, model-provider keys, webhook secrets (AES-256-GCM, one derived key per purpose). **Not recoverable, and there is no re-encryption tool** — changing it means re-entering those credentials. **On an upgrade from the previous version it must be its value** ([08-UPGRADE](08-UPGRADE.md#storage_secret-carries-over)). | `openssl rand -base64 32`, kept in your secrets vault next to the database backups |
 | `LICENSE_KEY` | — | — | The `tsl_…` licence, verified offline. Without it the free-tier limits apply. [14-LICENSING](14-LICENSING.md) | Set; treat as a secret (it cannot be revoked) |
 
 ## 4. Sign-in and sessions
@@ -98,7 +101,7 @@ the application (Admin → Authentication). See [05-IDENTITY](05-IDENTITY.md).
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `FIRST_ADMIN_EMAIL` | first install | — | Created on first start as the administrator, with **no password**. Claimed by signing in through LDAP/OIDC with that address, or by registering with it. After an upgrade from 1.x the 1.x administrators are already there. | A named administrator's address — the break-glass account |
+| `FIRST_ADMIN_EMAIL` | first install | — | Created on first start as the administrator, with **no password**. Claimed by signing in through LDAP/OIDC with that address, or by registering with it. After an upgrade from the previous version its administrators are already there. | A named administrator's address — the break-glass account |
 | `OWNER_EMAILS` | — | empty | Comma-separated addresses that are always administrators. A lockout escape hatch; nothing else on-premise needs it. | **Empty.** Use it only to recover from a lockout, then remove it |
 | `SESSION_TTL_HOURS` | — | `720` (30 days); `.env.example` and the chart: `12` | How long a sign-in lasts. `0` means never. A workspace policy in Admin → Security overrides it. | **`12`** (one working day) |
 | `OIDC_ISSUER` | — | — | OIDC issuer URL (`http(s)://`); discovery is read from `<issuer>/.well-known/openid-configuration`. On-premise the calls to the identity provider pass the egress guard: an IdP on an internal address must be in `EGRESS_ALLOWLIST` ([section 12](#12-security-switches)). | Your IdP (Keycloak / AD FS / Entra) |
@@ -109,21 +112,21 @@ the application (Admin → Authentication). See [05-IDENTITY](05-IDENTITY.md).
 
 ## 5. Database
 
-TaskSense 2.0 stores everything in **PostgreSQL 17**: bundled on Compose, or
+TaskSense stores everything in **PostgreSQL 17**: bundled on Compose, or
 yours. What your PostgreSQL needs — extensions, privileges, TLS, session-mode
 pooling only, the connection budget — is
 [16-EXTERNAL-DATABASES](16-EXTERNAL-DATABASES.md).
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `DATABASE_URL` | yes, unless bundled | built from `POSTGRES_*` for the bundled container | *New in 2.0 (1.x: `MONGODB_URI`).* `postgres://user:password@host:5432/database?sslmode=…`. TLS rides in the URL. Percent-encode `/ : @ ? # [ ] %` in the password — or use a hex one. Direct to PostgreSQL, or through PgBouncer in **session** mode only. Helm: `databaseUrl`, or `DATABASE_URL` in `existingSecret`. | `postgres://tasksense:<pw>@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem` |
-| `DB_MAX_CONNS` | — | `20` | *New in 2.0.* Pool ceiling, per process. Each process also keeps connections of its own beside the pool — up to 7 in an API process (live updates, its listeners, the scheduler's lock), 2 in the automation worker, 1 in the sync and import workers — so budget **API processes × (`DB_MAX_CONNS` + 7)**, plus the workers, under PostgreSQL's `max_connections` ([the budget](16-EXTERNAL-DATABASES.md#the-connection-budget)). Helm: `config.database.maxConns`. | |
-| `DB_MIN_CONNS` | — | `2` | *New in 2.0.* Connections kept open, so the first request after a quiet spell does not pay for TCP + TLS + authentication. `0` to `DB_MAX_CONNS`. Helm: `config.database.minConns`. | |
-| `DB_CONN_MAX_LIFETIME` | — | `30m` | *New in 2.0.* A pooled connection is replaced after this long (with a little jitter). | |
-| `DB_CONN_MAX_IDLE_TIME` | — | `5m` | *New in 2.0.* An idle connection above `DB_MIN_CONNS` is closed after this long. | |
-| `DB_STATEMENT_TIMEOUT` | — | `30s` | *New in 2.0.* PostgreSQL's `statement_timeout` for the pool: a runaway query is cut by the server. `0` sets none. Helm: `config.database.statementTimeout`. | |
-| `DB_CONNECT_TIMEOUT` | — | `30s` | *New in 2.0.* How long a process waits at startup for the database to answer before it exits with the reason. Helm: `config.database.connectTimeout`. | `60s` where the database may start after TaskSense |
-| `MIGRATE_ON_START` | — | `false` | *New in 2.0 (1.x: `MIGRATE_ON_BOOT`).* `true` applies pending migrations when the process starts. Compose and Helm keep it `false`, because a migrate step runs first ([section 14](#14-set-by-the-stack--do-not-set)). | Leave it to the stack |
+| `DATABASE_URL` | yes, unless bundled | built from `POSTGRES_*` for the bundled container | *New in 1.1.0 (the previous version: `MONGODB_URI`).* `postgres://user:password@host:5432/database?sslmode=…`. TLS rides in the URL. Percent-encode `/ : @ ? # [ ] %` in the password — or use a hex one. Direct to PostgreSQL, or through PgBouncer in **session** mode only. Helm: `databaseUrl`, or `DATABASE_URL` in `existingSecret`. | `postgres://tasksense:<pw>@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem` |
+| `DB_MAX_CONNS` | — | `20` | *New in 1.1.0.* Pool ceiling, per process. Each process also keeps connections of its own beside the pool — up to 7 in an API process (live updates, its listeners, the scheduler's lock), 2 in the automation worker, 1 in the sync and import workers — so budget **API processes × (`DB_MAX_CONNS` + 7)**, plus the workers, under PostgreSQL's `max_connections` ([the budget](16-EXTERNAL-DATABASES.md#the-connection-budget)). Helm: `config.database.maxConns`. | |
+| `DB_MIN_CONNS` | — | `2` | *New in 1.1.0.* Connections kept open, so the first request after a quiet spell does not pay for TCP + TLS + authentication. `0` to `DB_MAX_CONNS`. Helm: `config.database.minConns`. | |
+| `DB_CONN_MAX_LIFETIME` | — | `30m` | *New in 1.1.0.* A pooled connection is replaced after this long (with a little jitter). | |
+| `DB_CONN_MAX_IDLE_TIME` | — | `5m` | *New in 1.1.0.* An idle connection above `DB_MIN_CONNS` is closed after this long. | |
+| `DB_STATEMENT_TIMEOUT` | — | `30s` | *New in 1.1.0.* PostgreSQL's `statement_timeout` for the pool: a runaway query is cut by the server. `0` sets none. Helm: `config.database.statementTimeout`. | |
+| `DB_CONNECT_TIMEOUT` | — | `30s` | *New in 1.1.0.* How long a process waits at startup for the database to answer before it exits with the reason. Helm: `config.database.connectTimeout`. | `60s` where the database may start after TaskSense |
+| `MIGRATE_ON_START` | — | `false` | *New in 1.1.0 (the previous version: `MIGRATE_ON_BOOT`).* `true` applies pending migrations when the process starts. Compose and Helm keep it `false`, because a migrate step runs first ([section 14](#14-set-by-the-stack--do-not-set)). | Leave it to the stack |
 
 ### The bundled PostgreSQL *(Compose)*
 
@@ -137,25 +140,31 @@ pooling only, the connection budget — is
 | `POSTGRES_CPU_LIMIT` | — | `2` | CPU ceiling of `tasksense-postgres`. | |
 | `POSTGRES_MEMORY_LIMIT` | — | `2g` | Memory ceiling of `tasksense-postgres`. | |
 
-### The 1.x MongoDB — upgrade import only
+### The previous version's MongoDB — upgrade import only
 
-TaskSense 2.0 does not read MongoDB. These settings matter only while you
-upgrade from 1.x: `tasksense-mongo-import` and the `v1-mongo` profile read them
+TaskSense 1.1.0 and later do not read MongoDB. These settings matter only while
+you upgrade from the previous version (Node.js + MongoDB):
+`tasksense-mongo-import` and the `v1-mongo` profile read them
 ([08-UPGRADE](08-UPGRADE.md#the-import)). Remove them once you have decided not
-to go back to 1.x.
+to go back to the previous version. Until then they stay in a converted `.env`
+without making it a configuration of the previous version: what marks one is
+the data store it runs on — `bundled-mongo` in `COMPOSE_PROFILES`, the previous
+version's image, or a MongoDB with no PostgreSQL beside it
+([08-UPGRADE](08-UPGRADE.md#how-a-configuration-of-the-previous-version-is-recognised)).
 
 | Variable | Default | What it is for |
 | --- | --- | --- |
-| `MONGODB_URI` | built from `MONGO_USER` / `MONGO_PASSWORD` for the 1.x bundled container | The 1.x database to import from, when it is your own MongoDB. |
+| `MONGODB_URI` | built from `MONGO_USER` / `MONGO_PASSWORD` for the previous version's bundled container | The previous version's database to import from, when it is your own MongoDB. |
 | `MONGODB_DB` | `tasksense` | Its database name. |
-| `MONGO_USER` / `MONGO_PASSWORD` | — | The credentials the 1.x bundled MongoDB volume was created with; the `v1-mongo` profile needs them. |
-| `MONGO_CPU_LIMIT` / `MONGO_MEMORY_LIMIT` | as in 1.x | Ceilings of `tasksense-mongo` while it runs for the import. |
+| `MONGO_USER` / `MONGO_PASSWORD` | — | The credentials the previous version's bundled MongoDB volume was created with; the `v1-mongo` profile needs them. |
+| `MONGO_CPU_LIMIT` / `MONGO_MEMORY_LIMIT` | as in the previous version | Ceilings of `tasksense-mongo` while it runs for the import. |
 
-### Redis — kept, not used by 2.0
+### Redis — kept, not used
 
 The Redis settings (`bundled-redis`, `redis.*`, `REDIS_*`) are kept exactly as
-in 1.x, but **TaskSense 2.0 does not use Redis** — they are kept for a possible
-later use after load tests. 2.0 only checks that a `REDIS_URL`, if set, is a
+in the previous version, but **TaskSense does not use Redis** — they are kept
+for a possible later use after load tests. TaskSense only checks that a
+`REDIS_URL`, if set, is a
 `redis://` or `rediss://` URL. Several API processes never need Redis: what
 they share lives in PostgreSQL ([15-SCALING-AND-HA](15-SCALING-AND-HA.md)).
 
@@ -175,22 +184,22 @@ it runs. One API process by default, or 2 to 20 — see
 | --- | --- | --- | --- | --- |
 | `WORKER_ROLE` | — | `all` | `all`: the API and every background workload, in one process. `api`: the API and its own background work — notifications, mail, webhooks, audit fan-out, kudos, file purge, scheduled housekeeping — plus automation when `AUTOMATION_RUNNER=inline` and the Jira sync when `JIRA_SYNC_RUNNER=inline`; never imports. `worker`: imports only, nothing user-facing (the compose `worker` service forces this). `sync`: the Jira sync (the compose `sync` service and the Helm sync worker force this). `automation`: automation rules (the Helm automation worker forces this). Background work is a queue in PostgreSQL that any number of processes share; periodic jobs run once per period across all of them. The nightly per-workspace archives prefer a process that is not `api`; `api` processes write them only when no other role runs (see `BACKUP_HOUR`). | **`api`** whenever the `import-worker` profile is on; the `replicas` override sets it for every API container |
 | `APP_REPLICAS` *(Compose)* | — | `3` | With the `replicas` profile: how many API containers, 1–20. Without the profile it has no effect. Each gets `APP_CPU_LIMIT` / `APP_MEMORY_LIMIT`. | Fit them in the host — and in PostgreSQL's connection budget |
-| `JIRA_SYNC_RUNNER` | — | `external` in `.env.example`, with the `jira-sync` profile; the application's own default is `inline` | Where the Jira sync's background work runs. `external`: in the separate sync worker; the API only takes webhooks and queues the work. `inline`: in the API process. The Jira sync and migrations are being ported to 2.x; the worker runs them as they arrive. | **`external`** whenever the `jira-sync` profile is on and **`inline`** without it. Helm sets it from `jiraSync.enabled` |
+| `JIRA_SYNC_RUNNER` | — | `external` in `.env.example`, with the `jira-sync` profile; the application's own default is `inline` | Where the Jira sync's background work runs. `external`: in the separate sync worker; the API only takes webhooks and queues the work. `inline`: in the API process. The Jira sync and migrations are being ported; the worker runs them as they arrive. | **`external`** whenever the `jira-sync` profile is on and **`inline`** without it. Helm sets it from `jiraSync.enabled` |
 | `SYNC_WORKER_PORT` | — | `3100` | The sync worker's health port (`/live`, `/ready`). | Helm: `jiraSync.port` |
 | `AUTOMATION_RUNNER` | — | `inline` | Where automation rules run. `inline`: in the API processes. `external`: in the separate automation worker (`WORKER_ROLE=automation`); every other process only queues the event. | Helm: `automationWorker.enabled` sets it for every pod |
 | `AUTOMATION_WORKER_PORT` | — | `3200` | The automation worker's health port (`/live`, `/ready`); the import worker answers on 3200 too. | Helm: `automationWorker.port` |
-| `APP_HEAP_MB` *(Compose)* | — | `1536` | Sets `GOMEMLIMIT`, the Go runtime's soft memory limit in MiB, for the API. Keep it at about 75–80 % of `APP_MEMORY_LIMIT`. (1.x: the Node.js heap.) | |
+| `APP_HEAP_MB` *(Compose)* | — | `1536` | Sets `GOMEMLIMIT`, the Go runtime's soft memory limit in MiB, for the API. Keep it at about 75–80 % of `APP_MEMORY_LIMIT`. (The previous version: the Node.js heap.) | |
 | `APP_CPU_LIMIT` / `APP_MEMORY_LIMIT` *(Compose)* | — | `2` / `2g` | Ceilings of each API container. An API process typically uses 256–512 MiB. | [11-SIZING](11-SIZING.md) |
 | `SYNC_HEAP_MB` / `SYNC_CPU_LIMIT` / `SYNC_MEMORY_LIMIT` *(Compose)* | — | as in `.env.example` | `GOMEMLIMIT`, CPU and memory of the `sync` container. | |
 | `WORKER_HEAP_MB` / `WORKER_CPU_LIMIT` / `WORKER_MEMORY_LIMIT` *(Compose)* | — | as in `.env.example` | `GOMEMLIMIT`, CPU and memory of the import worker. | |
 | `LB_CPU_LIMIT` / `LB_MEMORY_LIMIT` *(Compose)* | — | `1` / `512m` | Ceilings of `tasksense-lb` (`replicas`). | |
-| `GOMEMLIMIT` | — | set by the stack | *New in 2.0.* Compose and Helm build it from the heap settings above. Set those, not this. | |
+| `GOMEMLIMIT` | — | set by the stack | *New in 1.1.0.* Compose and Helm build it from the heap settings above. Set those, not this. | |
 
 ## 7. Trusting your certificate authority
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `SSL_CERT_DIR` | — | `/certs`, set by the stack | *New in 2.0 (1.x: `NODE_EXTRA_CA_CERTS`).* Every PEM file in this directory is trusted **in addition to** the system roots, for every outbound TLS connection: SMTP, OIDC, object storage, the model gateway, webhooks, a Jira site. Compose sets it always; Helm sets it when certificates are mounted. | Put the root and issuing CAs in `compose/certs/` (Compose) or `certs.*` (Helm) |
+| `SSL_CERT_DIR` | — | `/certs`, set by the stack | *New in 1.1.0 (the previous version: `NODE_EXTRA_CA_CERTS`).* Every PEM file in this directory is trusted **in addition to** the system roots, for every outbound TLS connection: SMTP, OIDC, object storage, the model gateway, webhooks, a Jira site. Compose sets it always; Helm sets it when certificates are mounted. | Put the root and issuing CAs in `compose/certs/` (Compose) or `certs.*` (Helm) |
 
 Put the file in `compose/certs/` (Compose; mounted read-only at `/certs`) or
 in `certs.*` values (Helm). It must be readable by UID 1001 or group 0.
@@ -221,14 +230,14 @@ Admin → Email delivery overrides these once saved there.
 | `STORAGE_MAX_VIDEO_FILE_MB` | — | `1024` | The same for inline-playable video (mp4/webm/mov). | Lower, or equal to the above, if video is not wanted |
 | `STORAGE_UPLOAD_CEILING_MB` | — | none | A hard ceiling on the upload caps an administrator can set. Use it when the disk or a proxy in front cannot take more. | Your proxy's body limit, if it has one |
 | `TMPDIR` | — | set by the stack | `/app/data/tmp` — where uploads are staged, on the data volume. Not configurable in `.env`. | |
-| `STORAGE_LOCAL_ROOT` | — | set by the stack | `/app/data/uploads` — attachments on the data volume (1.x: `/app/api/data/uploads`; the files themselves are unchanged). Object storage (S3/MinIO/WebDAV) is configured in Admin → Storage instead. | |
+| `STORAGE_LOCAL_ROOT` | — | set by the stack | `/app/data/uploads` — attachments on the data volume (the previous version: `/app/api/data/uploads`; the files themselves are unchanged). Object storage (S3/MinIO/WebDAV) is configured in Admin → Storage instead. | |
 | `BACKUP_DIR` | — | set by the stack | `/app/data/backups` — the application's own nightly per-workspace archives. Not a disaster-recovery backup ([07-BACKUP-DR](07-BACKUP-DR.md)). | |
-| `BACKUP_PAUSE_MS` | — | `50` | *New in 2.0.* How gently the nightly per-workspace archives read the database. After each batch it reads, the archive waits as long as the batch took, and at least this many milliseconds, so it never reads flat out beside your users. `0` reads without waiting; at most `60000`. The archives are written once a day per workspace, starting within the hour that begins at `BACKUP_HOUR` (by default between 00:00 and 01:00 UTC) — never when a process starts; a missed night is made up the next night. A process whose `WORKER_ROLE` is not `api` (`all`, `worker`, `sync` or `automation`) writes them; an `api` process writes them only when no process of another role is running, so an installation that runs only `api` processes still gets its archives. | `50`. Raise it if users notice the nightly archive; lower it if the archives do not finish before the working day starts |
-| `BACKUP_HOUR` | — | `0` | *New in 2.0.* The UTC hour, `0` to `23`, at which the nightly per-workspace archives may start: a pass starts between that hour and the next, so `0` means 00:00–01:00 UTC and `22` means 22:00–23:00 UTC. A pass that has started runs to its end. Any other value (out of range, or not a whole number) stops the application at start-up with a message naming the variable. | The quiet hour of your installation, in UTC |
+| `BACKUP_PAUSE_MS` | — | `50` | *New in 1.1.0.* How gently the nightly per-workspace archives read the database. After each batch it reads, the archive waits as long as the batch took, and at least this many milliseconds, so it never reads flat out beside your users. `0` reads without waiting; at most `60000`. The archives are written once a day per workspace, starting within the hour that begins at `BACKUP_HOUR` (by default between 00:00 and 01:00 UTC) — never when a process starts; a missed night is made up the next night. A process whose `WORKER_ROLE` is not `api` (`all`, `worker`, `sync` or `automation`) writes them; an `api` process writes them only when no process of another role is running, so an installation that runs only `api` processes still gets its archives. | `50`. Raise it if users notice the nightly archive; lower it if the archives do not finish before the working day starts |
+| `BACKUP_HOUR` | — | `0` | *New in 1.1.0.* The UTC hour, `0` to `23`, at which the nightly per-workspace archives may start: a pass starts between that hour and the next, so `0` means 00:00–01:00 UTC and `22` means 22:00–23:00 UTC. A pass that has started runs to its end. Any other value (out of range, or not a whole number) stops the application at start-up with a message naming the variable. | The quiet hour of your installation, in UTC |
 
-The Jira site-backup (`entities.xml`) import is not yet available in 2.0.0; it
-follows in 2.x. 1.x's `JIRA_BACKUP_MAX_GB` and `JIRA_BACKUP_RETENTION_DAYS` are
-ignored until then.
+The Jira site-backup (`entities.xml`) import is not yet available in 1.1.0; it
+follows in a later release. The previous version's `JIRA_BACKUP_MAX_GB` and
+`JIRA_BACKUP_RETENTION_DAYS` are ignored until then.
 
 ## 10. Limits for very large workspaces
 
@@ -252,7 +261,7 @@ Change them only on our advice.
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
 | `LOG_FORMAT` | — | `json` on-premise | `json`: one object per line for a SIEM. `text`: readable, not parseable. | `json` |
-| `LOG_LEVEL` | — | `info` | `debug`, `info`, `warn`, `error`. 1.x's levels are accepted: `verbose` → `debug`, `log` → `info`, `fatal` → `error`. | `info` |
+| `LOG_LEVEL` | — | `info` | `debug`, `info`, `warn`, `error`. The previous version's levels are accepted: `verbose` → `debug`, `log` → `info`, `fatal` → `error`. | `info` |
 | `METRICS_ENABLED` | — | off | Prometheus endpoint at `/api/v1/metrics`. Needs `METRICS_TOKEN` too. `1` or `true`. | `1` |
 | `METRICS_TOKEN` | with metrics | — | Bearer token the endpoint requires. Without it, or with metrics off, the endpoint answers 404; with a wrong one, 403. [09-MONITORING](09-MONITORING.md) | `openssl rand -hex 32` |
 
@@ -260,10 +269,10 @@ Change them only on our advice.
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `API_DOCS_ENABLED` | — | on in the application; `.env.example` and the chart: `false` | The API reference at `/api-docs`: the endpoint list, `openapi.json` and the integration guides, public. `false` answers `404` for everything under `/api-docs`; the API itself is not affected. Turn it on while somebody builds an integration. *1.x called it `SWAGGER_ENABLED`; that name is still read while the new one is unset.* | **`false`** |
+| `API_DOCS_ENABLED` | — | on in the application; `.env.example` and the chart: `false` | The API reference at `/api-docs`: the endpoint list, `openapi.json` and the integration guides, public. `false` answers `404` for everything under `/api-docs`; the API itself is not affected. Turn it on while somebody builds an integration. *The previous version called it `SWAGGER_ENABLED`; that name is still read while the new one is unset.* | **`false`** |
 | `EGRESS_ALLOWLIST` | — | empty | Internal hosts the application may call. On-premise every outbound call to a private or link-local address is refused unless its host is listed: the object-storage endpoint (S3 / MinIO / WebDAV), webhooks, automation web requests, the identity provider (OIDC), the model gateway, a Jira site on an internal address. Admin → Storage will not save an endpoint it would refuse. PostgreSQL is not affected; SMTP and LDAP only with the two switches below. See [04-CONFIGURATION](04-CONFIGURATION.md#internal-hosts-the-application-calls-egress_allowlist). | Only hosts you intend: the MinIO / S3 host if attachments are not on the volume, an internal IdP, the model gateway, the Jira host when the sync is in use |
-| `EGRESS_GUARD_SMTP` | — | off | *New in 2.0.* `true` puts a workspace's own mail relay (Admin → Email) under the same guard: a relay on a private address then needs its host in `EGRESS_ALLOWLIST`. Off, as in 1.x, because an internal relay is the normal set-up. | Off, unless your policy wants every outbound host listed |
-| `EGRESS_GUARD_LDAP` | — | off | *New in 2.0.* The same for the directories Admin → Authentication signs in against. | Off, as above |
+| `EGRESS_GUARD_SMTP` | — | off | *New in 1.1.0.* `true` puts a workspace's own mail relay (Admin → Email) under the same guard: a relay on a private address then needs its host in `EGRESS_ALLOWLIST`. Off, as in the previous version, because an internal relay is the normal set-up. | Off, unless your policy wants every outbound host listed |
+| `EGRESS_GUARD_LDAP` | — | off | *New in 1.1.0.* The same for the directories Admin → Authentication signs in against. | Off, as above |
 
 ## 13. AI features
 
@@ -288,7 +297,7 @@ Compose and Helm set these; a value in `.env` is overridden or rejected.
 | Variable | Value | Why |
 | --- | --- | --- |
 | `DEPLOYMENT_MODE` | `onprem` | Turns on the strict on-premise contract: `APP_URL` and a 32-character `STORAGE_SECRET` required, strict security headers, closed self-registration, the egress guard, cloud integrations refused ([section 15](#15-refused-on-premise)). |
-| `APP_ENV` | `production` | *1.x: `NODE_ENV`, still accepted as a fallback.* |
+| `APP_ENV` | `production` | *The previous version: `NODE_ENV`, still accepted as a fallback.* |
 | `PORT` | `3000` | The container port. Change `HTTP_PORT` instead. |
 | `MIGRATE_ON_START` | `false` | Migrations run once, in the `migrate` service (Compose) or the migration Job (Helm), before the application starts. `true` is for a bare single container. |
 | `TMPDIR`, `STORAGE_LOCAL_ROOT`, `BACKUP_DIR` | on the data volume, `/app/data` | See section 9. With several API processes every one of them must see the same volume (`ReadWriteMany` on Kubernetes), or attachments live in an object store. |
@@ -313,29 +322,32 @@ and `SLACK_WEBHOOK_URL` reach public cloud services.
 
 ---
 
-## Settings from 1.x
+## Settings from the previous version
 
-A 1.x `.env` keeps working once `upgrade.sh --from-v1` has converted it: the
-2.0 application reads the 1.x names wherever the setting still exists. The
-whole map, with the Helm values, is in
-[08-UPGRADE › Settings from 1.x](08-UPGRADE.md#settings-from-1x); in short:
+A `.env` of the previous version (Node.js + MongoDB) keeps working once
+`upgrade.sh --from-v1` has converted it: TaskSense 1.1.0 reads the previous
+version's names wherever the setting still exists. The whole map, with the Helm
+values, is in
+[08-UPGRADE › Settings from the previous version](08-UPGRADE.md#settings-from-the-previous-version);
+in short:
 
-| 1.x | 2.0 |
+| The previous version | TaskSense 1.1.0 and later |
 | --- | --- |
-| `MONGODB_URI` | `DATABASE_URL`. `MONGODB_URI` / `MONGODB_DB` remain only as the upgrade's import source ([section 5](#the-1x-mongodb--upgrade-import-only)). |
+| `MONGODB_URI` | `DATABASE_URL`. `MONGODB_URI` / `MONGODB_DB` remain only as the upgrade's import source ([section 5](#the-previous-versions-mongodb--upgrade-import-only)). |
 | `NODE_ENV` | `APP_ENV`; `NODE_ENV` still accepted |
 | `MIGRATE_ON_BOOT` | `MIGRATE_ON_START` (`true` / `false`) |
 | `NODE_EXTRA_CA_CERTS` | `SSL_CERT_DIR=/certs`; PostgreSQL's CA in `DATABASE_URL` |
 | `APP_HEAP_MB`, `WORKER_HEAP_MB`, `SYNC_HEAP_MB`, Helm `heapMb` | still read; set `GOMEMLIMIT` |
 | `MONGO_USER`, `MONGO_PASSWORD`, `MONGO_IMAGE`, `MONGO_VERSION` | the `v1-mongo` profile only |
-| `REDIS_*`, `BUNDLED_REDIS_PASSWORD`, `REDIS_IMAGE` / `_VERSION` / `_CPU_LIMIT` / `_MEMORY_LIMIT` | kept, not used ([above](#redis--kept-not-used-by-20)) |
+| `REDIS_*`, `BUNDLED_REDIS_PASSWORD`, `REDIS_IMAGE` / `_VERSION` / `_CPU_LIMIT` / `_MEMORY_LIMIT` | kept, not used ([above](#redis--kept-not-used)) |
 | `NODE_USE_ENV_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | unchanged: with `NODE_USE_ENV_PROXY=1` outbound calls go through the proxy ([section 2](#2-address-and-network)) |
 
-**Ignored by 2.0 — delete them when convenient, they do no harm:**
+**Ignored by TaskSense 1.1.0 and later — delete them when convenient, they do
+no harm:**
 `MONGODB_COMPRESSORS`, `MONGODB_TIMEOUT_MS`, `MONGODB_OP_TIMEOUT_MS`,
 `MONGODB_MIN_POOL_SIZE`, `MONGODB_MAX_POOL_SIZE`, `MONGODB_COMMAND_MONITORING`,
 `MONGO_CACHE_GB`, `MONGO_CPU_LIMIT` and `MONGO_MEMORY_LIMIT` (unless `v1-mongo`
-is used), `NODE_OPTIONS`, `RATE_LIMIT_STORE` (2.0 always counts in
+is used), `NODE_OPTIONS`, `RATE_LIMIT_STORE` (TaskSense always counts in
 PostgreSQL), `STATE_BUILD_CONCURRENCY`, `STATE_BUILD_MAX_WAIT_MS`,
 `STATE_COMMENT_LIMIT`, `STATE_HISTORY_LIMIT`, `STATE_DOC_BODY_BUDGET`,
 `SETTINGS_CACHE_TTL_MS`, `WEB_ASSETS_SHARED_DIR`, `WEB_DIST_DIR`,
@@ -343,8 +355,9 @@ PostgreSQL), `STATE_BUILD_CONCURRENCY`, `STATE_BUILD_MAX_WAIT_MS`,
 `REPLICATION_MIN_FREE_MB`, `AUTOMATION_WORKSPACE_CONCURRENCY`,
 `JIRA_BACKUP_MAX_GB`, `JIRA_BACKUP_RETENTION_DAYS`.
 
-Everything else in the tables above kept its 1.x name and meaning; the
-settings marked *New in 2.0* have defaults that need no action.
+Everything else in the tables above kept the name and meaning it had in the
+previous version; the settings marked *New in 1.1.0* have defaults that need no
+action.
 
 ---
 
@@ -354,7 +367,7 @@ What we would put in `compose/.env` for a regulated installation with its own
 PostgreSQL, before site-specific values:
 
 ```dotenv
-TASKSENSE_VERSION=2.0.0
+TASKSENSE_VERSION=1.1.0
 COMPOSE_PROFILES=jira-sync             # your own PostgreSQL: no bundled-postgres
 JIRA_SYNC_RUNNER=external
 APP_URL=https://tasksense.corp.internal

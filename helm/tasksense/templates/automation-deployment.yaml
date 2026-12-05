@@ -121,7 +121,7 @@ spec:
         {{- end }}
       {{- end }}
 ---
-# Cluster-internal: /live and /ready for checks from inside the cluster (2.0
+# Cluster-internal: /live and /ready for checks from inside the cluster (the
 # workers serve no /metrics; the API's /api/v1/metrics covers the installation).
 apiVersion: v1
 kind: Service

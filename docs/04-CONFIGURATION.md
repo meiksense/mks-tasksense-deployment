@@ -3,12 +3,12 @@
 How TaskSense is configured, where each kind of setting lives, and how to change
 one safely. The table of **every** variable — required or not, default, what it
 does, what we recommend for production — is [17-ENVIRONMENT](17-ENVIRONMENT.md).
-Applies to **TaskSense 2.0.0** and later.
+Applies to **TaskSense 1.1.0** and later.
 
-Coming from 1.x: almost every setting kept its name and meaning. What was
-renamed, added or removed is listed in
-[17-ENVIRONMENT › Settings from 1.x](17-ENVIRONMENT.md#settings-from-1x); the
-upgrade itself is [08-UPGRADE](08-UPGRADE.md#upgrading-from-1x-to-20).
+Coming from the previous version (Node.js + MongoDB): almost every setting kept
+its name and meaning. What was renamed, added or removed is listed in
+[17-ENVIRONMENT › Settings from the previous version](17-ENVIRONMENT.md#settings-from-the-previous-version);
+the upgrade itself is [08-UPGRADE](08-UPGRADE.md#upgrading-from-the-previous-version).
 
 ---
 
@@ -37,7 +37,7 @@ shell to edit it with: the image is distroless
 an edit to `.env` or the values, then a restart.
 
 The Redis settings (`bundled-redis`, `redis.*`, `REDIS_*`) are kept exactly as
-in 1.x, but TaskSense 2.0 does not use Redis — they are kept for a possible
+in the previous version, but TaskSense does not use Redis — they are kept for a possible
 later use after load tests. Several API processes never need Redis
 ([15-SCALING-AND-HA](15-SCALING-AND-HA.md)).
 
@@ -58,7 +58,8 @@ Three layers, each before the next can fail more confusingly:
    1 = blocking problem; warnings do not fail.
 2. **Helm** refuses to render an unsupported values file: more than 20
    replicas, the import worker without a `ReadWriteMany` volume, a short
-   `storageSecret`, and — on the upgrade from 1.x — the cases listed in
+   `storageSecret`, and — on the upgrade from the previous version — the cases
+   listed in
    [08-UPGRADE](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift).
 3. **The application** validates its whole environment at startup and refuses
    to run on an invalid one, listing every problem at once:
@@ -71,9 +72,9 @@ invalid configuration:
 
 One edit, one restart fixes the file. A variable the application does not know
 is ignored — a misspelt name is not an error, which is why `preflight.sh`
-exists. So are the 1.x variables 2.0 no longer reads (`MONGODB_*`,
-`NODE_OPTIONS`, `RATE_LIMIT_STORE` and the others in
-[17-ENVIRONMENT › Settings from 1.x](17-ENVIRONMENT.md#settings-from-1x)):
+exists. So are the previous version's variables TaskSense no longer reads
+(`MONGODB_*`, `NODE_OPTIONS`, `RATE_LIMIT_STORE` and the others in
+[17-ENVIRONMENT › Settings from the previous version](17-ENVIRONMENT.md#settings-from-the-previous-version)):
 they do no harm; delete them when convenient.
 
 ---
@@ -84,10 +85,10 @@ These have no default; the stack does not start without them.
 
 | Setting | Example | |
 | --- | --- | --- |
-| `TASKSENSE_VERSION` | `2.0.0` | Pin it; never `latest`. |
+| `TASKSENSE_VERSION` | `1.1.0` | Pin it; never `latest`. |
 | `APP_URL` | `https://tasksense.corp.internal` | What users type. Sign-in redirects and e-mail links are built from it. Required on-premise. |
 | `CORS_ALLOWED_ORIGINS` | same as `APP_URL` | |
-| `STORAGE_SECRET` | `openssl rand -base64 32` | At least 32 characters. **Not recoverable — back it up.** On an upgrade from 1.x, **the 1.x value, unchanged** ([08](08-UPGRADE.md#storage_secret-carries-over)). |
+| `STORAGE_SECRET` | `openssl rand -base64 32` | At least 32 characters. **Not recoverable — back it up.** On an upgrade from the previous version, **its value, unchanged** ([08](08-UPGRADE.md#storage_secret-carries-over)). |
 | `FIRST_ADMIN_EMAIL` | `tasksense-admin@corp.internal` | First install only. Becomes the administrator, with no password. |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` | **Bundled PostgreSQL only.** Hex — it goes into a URL. |
 | or `DATABASE_URL` | `postgres://tasksense:<pw>@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem` | **Your own PostgreSQL**, together with `COMPOSE_PROFILES` without `bundled-postgres`. [16](16-EXTERNAL-DATABASES.md) |
@@ -106,11 +107,11 @@ Compose decides which optional services run from `COMPOSE_PROFILES` in `.env`:
 | Profile | Service | Use it when |
 | --- | --- | --- |
 | `bundled-postgres` | PostgreSQL 17 beside the application (`tasksense-postgres`) | You do not bring your own database. The default in `.env.example`. |
-| `jira-sync` | The Jira and Confluence sync worker (`tasksense-sync`, `WORKER_ROLE=sync`) | On in `.env.example`. Requires `JIRA_SYNC_RUNNER=external`; without the profile set `JIRA_SYNC_RUNNER=inline` and the API runs the sync itself ([15-SCALING-AND-HA](15-SCALING-AND-HA.md#the-jira-sync-worker)). Jira two-way sync and the Jira/Confluence migrations over the API are being ported to 2.x; the sync worker is in place and runs them as they arrive — the release notes of your 2.x version say what is there. |
-| `import-worker` | The import worker (`tasksense-worker`, `WORKER_ROLE=worker`) | Jira backup landings run here. The Jira site-backup (`entities.xml`) import is not yet available in 2.0.0; it follows in 2.x. Requires `WORKER_ROLE=api`. |
+| `jira-sync` | The Jira and Confluence sync worker (`tasksense-sync`, `WORKER_ROLE=sync`) | On in `.env.example`. Requires `JIRA_SYNC_RUNNER=external`; without the profile set `JIRA_SYNC_RUNNER=inline` and the API runs the sync itself ([15-SCALING-AND-HA](15-SCALING-AND-HA.md#the-jira-sync-worker)). Jira two-way sync and the Jira/Confluence migrations over the API are being ported; the sync worker is in place and runs them as they arrive — the release notes of your version say what is there. |
+| `import-worker` | The import worker (`tasksense-worker`, `WORKER_ROLE=worker`) | Jira backup landings run here. The Jira site-backup (`entities.xml`) import is not yet available in 1.1.0; it follows in a later release. Requires `WORKER_ROLE=api`. |
 | `replicas` | `APP_REPLICAS` API containers behind a load balancer, `tasksense-lb` (`compose/docker-compose.replicas.yml`) | One process is not enough ([15-SCALING-AND-HA](15-SCALING-AND-HA.md)). No Redis needed. Requires Docker Compose 2.24.4 or newer. |
-| `bundled-redis` | Redis beside them (`tasksense-redis`) | Kept from 1.x; **not used by TaskSense 2.0**. Leave it out. |
-| `v1-mongo` | The 1.x bundled MongoDB (`tasksense-mongo`, on the 1.x volume `tasksense-mongo-data`) | Only during the upgrade from 1.x, to read the 1.x data for the import. `upgrade.sh --from-v1` and `import-v1.sh` start and stop it themselves ([08](08-UPGRADE.md#the-import)). |
+| `bundled-redis` | Redis beside them (`tasksense-redis`) | Kept from the previous version; **not used by TaskSense**. Leave it out. |
+| `v1-mongo` | The previous version's bundled MongoDB (`tasksense-mongo`, on its volume `tasksense-mongo-data`) | Only during the upgrade from the previous version, to read its data for the import. `upgrade.sh --from-v1` and `import-v1.sh` start and stop it themselves ([08](08-UPGRADE.md#the-import)). |
 
 Comma-separated, e.g. `COMPOSE_PROFILES=bundled-postgres,jira-sync`; empty runs
 none of them. The `migrate` service always runs, once, before the application.
@@ -154,7 +155,7 @@ ConfigMap or Secret, or inline files); it is mounted at `/certs` and the chart
 sets `SSL_CERT_DIR=/certs`. See
 [02-INSTALL-KUBERNETES](02-INSTALL-KUBERNETES.md#private-ca).
 
-`NODE_EXTRA_CA_CERTS` from 1.x is no longer read: put the same file in
+`NODE_EXTRA_CA_CERTS` from the previous version is no longer read: put the same file in
 `compose/certs/` (or `certs.*`) and it is trusted.
 
 The **LDAP** CA is the exception: it is pasted as PEM text per directory in
@@ -227,8 +228,8 @@ Settings that deserve care:
 
 - **`STORAGE_SECRET`** — changing it makes every stored credential unreadable:
   LDAP bind passwords, SMTP, storage, model providers, webhook secrets. They
-  must be re-entered. There is no re-encryption tool. On an upgrade from 1.x it
-  must be the 1.x value ([08](08-UPGRADE.md#storage_secret-carries-over)).
+  must be re-entered. There is no re-encryption tool. On an upgrade from the previous
+  version it must be the previous version's value ([08](08-UPGRADE.md#storage_secret-carries-over)).
 - **`APP_URL`** — changing it breaks OIDC until the redirect URI at your IdP is
   updated to match, and changes every link in e-mails already sent.
 - **`POSTGRES_PASSWORD`** — only applied when the bundled database volume is

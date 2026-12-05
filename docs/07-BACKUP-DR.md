@@ -1,7 +1,7 @@
 # Backup and disaster recovery
 
 Set this up on day one. Then restore from it once, on another machine, before
-you need to. Applies to **TaskSense 2.0.0** and later.
+you need to. Applies to **TaskSense 1.1.0** and later.
 
 **Targets** with a nightly backup on storage that survives the host:
 **RPO 24 hours, RTO 1 hour.** What they depend on is at the
@@ -43,8 +43,9 @@ see. See [17-ENVIRONMENT](17-ENVIRONMENT.md).
 
 Admin → Backup & export → **Restore** takes one of those archives (a nightly
 one from `BACKUP_DIR`, a downloaded `.ndjson` export, or an archive written by
-TaskSense 1.x) and puts it back into the workspace you are signed in to. Only
-someone who manages access can, at most twenty times a minute.
+the previous version of TaskSense, on Node.js + MongoDB) and puts it back into
+the workspace you are signed in to. Only someone who manages access can, at
+most twenty times a minute.
 
 - **Whole or nothing.** The restore runs as one database transaction. An
   archive that was cut off (no end line, or fewer rows than it declares) is
@@ -146,8 +147,9 @@ directory needs room for about twice one archive while it runs.
 - `--keep 30` keeps the newest 30 nightly archives in that directory (default
   14; `0` keeps everything). Rotation only touches archives of the same kind,
   so it never removes the `tasksense-pre-upgrade-…` copies `upgrade.sh` takes,
-  nor the `tasksense-pre-v2-…` archive of a 1.x → 2.0 upgrade. Move the first
-  of each month somewhere colder if policy wants longer.
+  nor the `tasksense-pre-v2-…` archive of the upgrade from the previous version
+  (Node.js + MongoDB). Move the first of each month somewhere colder if policy
+  wants longer.
 - The part after `&&` feeds the **backup-age alert**
   ([09-MONITORING](09-MONITORING.md#backup-age)); it runs only when the backup
   succeeded. Drop it if you do not run node_exporter.
@@ -185,7 +187,8 @@ What it does, in order:
    restored one.
 5. Replaces the files on the data volume.
 6. Starts the stack. The `migrate` service runs first, so a dump from an
-   older 2.x version is brought forward before the application starts.
+   older version (1.1.0 or later) is brought forward before the application
+   starts.
 
 `compose/.env` is never overwritten. If the archive's `STORAGE_SECRET` differs
 from the installed one, the archive's configuration is saved beside the
@@ -202,23 +205,27 @@ answers `"status":"ok"` with `"database":"up"`.
 
 It **refuses an archive from a newer version** than the one installed —
 migrations only go forward, and older code against a newer schema misbehaves
-quietly. Install that version first, then restore. Restoring an older 2.x
-archive into a newer version is normal.
+quietly. Install that version first, then restore. Restoring an older
+archive (1.1.0 or later) into a newer version is normal.
 
-### Archives from 1.x
+### Archives from the previous version
 
-A 1.x archive holds a `mongodump` of MongoDB, which 2.0 cannot read.
-`restore.sh` recognises one and refuses it, with a pointer to the 1.x
-deployment repository (<https://github.com/meiksense/tasksense-deployment>),
-whose `restore.sh` restores it into a 1.x installation. To bring 1.x data
-into 2.0, use the import of the upgrade, not a restore:
-[08-UPGRADE](08-UPGRADE.md#upgrading-from-1x-to-20).
+An archive of the previous version (Node.js + MongoDB) holds a `mongodump` of
+MongoDB, which TaskSense 1.1.0 and later cannot read. `restore.sh` recognises
+one by its contents — not by its version number — and refuses it, with a
+pointer to the previous version's deployment repository
+(<https://github.com/meiksense/tasksense-deployment>), whose `restore.sh`
+restores it into an installation of the previous version. To bring the
+previous version's data into TaskSense 1.1.0, use the import of the upgrade,
+not a restore:
+[08-UPGRADE](08-UPGRADE.md#upgrading-from-the-previous-version).
 
-The archive a 1.x → 2.0 upgrade takes before it changes anything,
-`backups/tasksense-pre-v2-<stamp>.tar.gz`, is such a 1.x archive on purpose:
-it is the way back to 1.x, restorable by 1.x's `restore.sh`
-([08-UPGRADE › Rolling back to 1.x](08-UPGRADE.md#rolling-back-to-1x)). Keep
-it until you are sure you will stay on 2.0.
+The archive the upgrade from the previous version takes before it changes
+anything, `backups/tasksense-pre-v2-<stamp>.tar.gz`, is such an archive on
+purpose: it is the way back to the previous version, restorable by its own
+`restore.sh`
+([08-UPGRADE › Rolling back to the previous version](08-UPGRADE.md#rolling-back-to-the-previous-version)).
+Keep it until you are sure you will stay on TaskSense 1.1.0.
 
 ---
 
@@ -355,7 +362,7 @@ helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense --version <insta
 ```
 
 The migration Job runs first, as on every `helm upgrade`, so a dump from an
-older 2.x version is brought forward. Restore a dump into the version it was
+older version (1.1.0 or later) is brought forward. Restore a dump into the version it was
 taken with, or a newer one — never an older one. Rolling back an upgrade this
 way: [02-INSTALL-KUBERNETES › Rollback](02-INSTALL-KUBERNETES.md#rollback).
 
@@ -423,17 +430,18 @@ restore. The log names the problem on its first lines; fix `.env` and
 
 **An upgrade went wrong.** `upgrade.sh` took a backup before migrating and, if
 the new version fails after migrations ran, offers to restore it together with
-the previous version (`--yes` answers for you). If you declined, or it could
+the version it upgraded from (`--yes` answers for you). If you declined, or it could
 not:
 
 ```bash
 ./scripts/rollback.sh
 ```
 
-restores the pre-upgrade backup it recorded **and** the previous version.
-Details: [08-UPGRADE](08-UPGRADE.md#rolling-back). After a 1.x → 2.0 upgrade
-the way back is different — 1.x's MongoDB was never changed:
-[08-UPGRADE › Rolling back to 1.x](08-UPGRADE.md#rolling-back-to-1x).
+restores the pre-upgrade backup it recorded **and** the version you upgraded
+from. Details: [08-UPGRADE](08-UPGRADE.md#rolling-back). After the upgrade from
+the previous version (Node.js + MongoDB) the way back is different — its
+MongoDB was never changed:
+[08-UPGRADE › Rolling back to the previous version](08-UPGRADE.md#rolling-back-to-the-previous-version).
 
 **Someone deleted a lot of work.** Try Admin → Trash first — deleted tasks and
 projects are kept for 60 days and restore with their comments and attachments.

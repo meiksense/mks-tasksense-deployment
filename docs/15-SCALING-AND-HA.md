@@ -21,7 +21,7 @@ The short version, stated plainly so it is not discovered during an audit:
   mechanism your DBAs run. TaskSense reconnects when the endpoint answers
   again.
 
-Applies to **TaskSense 2.0.0** and later.
+Applies to **TaskSense 1.1.0** and later.
 
 ---
 
@@ -62,11 +62,13 @@ are lost and the lock does not hold.
 ## Redis
 
 The Redis settings (`bundled-redis`, `redis.*`, `REDIS_*`) are kept exactly as
-in 1.x, but TaskSense 2.0 does not use Redis — they are kept for a possible
-later use after load tests. 2.0 only checks that a `REDIS_URL`, if set, is a
+in the previous version (Node.js + MongoDB), but TaskSense does not use Redis —
+they are kept for a possible later use after load tests. TaskSense only checks
+that a `REDIS_URL`, if set, is a
 `redis://` or `rediss://` URL. Several API processes never need Redis.
 
-An installation upgraded from 1.x with Redis can leave the values in place;
+An installation upgraded from the previous version with Redis can leave the
+values in place;
 they do no harm. Redis is not in the health check, and its state does not
 affect readiness. The Compose `bundled-redis` profile still starts a Redis
 container if you list it, which then sits unused — drop it from
@@ -100,9 +102,9 @@ A second process from the **same image** — `tasksense-worker` with
 import never competes with the people using the product. It has no HTTP
 listener for users; it answers `/live` and `/ready` on port 3200.
 
-The Jira site-backup (`entities.xml`) import is not yet available in 2.0.0; it
-follows in 2.x. Until then the import worker has nothing to land, and there
-is no reason to turn it on for a 2.0.0 installation.
+The Jira site-backup (`entities.xml`) import is not yet available in 1.1.0; it
+follows in a later release. Until then the import worker has nothing to land,
+and there is no reason to turn it on for a 1.1.0 installation.
 
 | | API (`WORKER_ROLE=api`) | Worker (`WORKER_ROLE=worker`) |
 | --- | --- | --- |
@@ -207,8 +209,8 @@ release notes say so, which means both of:
 
 A release not marked rolling-safe is upgraded with `Recreate`:
 `helm upgrade … --set strategy.type=Recreate`
-([08-UPGRADE](08-UPGRADE.md#kubernetes-and-openshift)). The upgrade from 1.x is
-never a rolling update: the 1.x pods are stopped before the import
+([08-UPGRADE](08-UPGRADE.md#kubernetes-and-openshift)). The upgrade from the previous
+version is never a rolling update: its pods are stopped before the import
 ([08-UPGRADE](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift)).
 
 **On `ReadWriteOnce`.** The volume attaches to one node, so the pods that
@@ -317,9 +319,9 @@ the `replicas` profile. The application accepts 0 to 5.
 The Jira sync over the API does two kinds of work in the background: **full
 migrations** of a Jira or Confluence site, and **the two-way sync's queue**,
 which applies Jira's changes to TaskSense and TaskSense's changes to Jira.
-Both are being ported to 2.x; the sync worker (`WORKER_ROLE=sync`) is in place
-and runs them as they arrive — the release notes of your 2.x version say what
-is there.
+Both are being ported; the sync worker (`WORKER_ROLE=sync`) is in place and
+runs them as they arrive — the release notes of your version say what is
+there.
 
 The sync worker is a separate process from the **same image**
 (`tasksense-worker` with `WORKER_ROLE=sync`) that does this work and nothing

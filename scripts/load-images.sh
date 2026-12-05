@@ -11,7 +11,7 @@
 #       Load them, then push them into your registry — for an air-gapped site
 #       with a Harbor, Nexus or Quay inside.
 #
-#   ./scripts/load-images.sh --registry harbor.corp.internal/tasksense [--version 2.0.0]
+#   ./scripts/load-images.sh --registry harbor.corp.internal/tasksense [--version 1.1.0]
 #       Copy them straight from ghcr.io and Docker Hub into your registry. Run it
 #       from a machine that reaches both; it needs no compose/.env.
 #
@@ -21,13 +21,13 @@
 #   --postgres-version T  the PostgreSQL tag (default: POSTGRES_VERSION in .env,
 #                         else 17-alpine)
 #   --with-v1-tools       also MongoDB (--mongo-version M, default MONGO_VERSION
-#                         in .env, else 7): only the upgrade from 1.x needs it —
-#                         the 1.x database is read for the import and dumped
-#                         for 1.x's backup. Included on its own when the
-#                         configuration here is a 1.x one, or names the 1.x
-#                         database (MONGO_PASSWORD / MONGODB_URI).
-#   --with-redis          also Redis. Kept from 1.x and not used by TaskSense
-#                         2.0; included on its own when COMPOSE_PROFILES has
+#                         in .env, else 7): only the upgrade from the previous
+#                         version needs it — its database is read for the
+#                         import and dumped for its backup. Included on its own
+#                         when the configuration here is the previous version's,
+#                         or names its database (MONGO_PASSWORD / MONGODB_URI).
+#   --with-redis          also Redis. Kept from the previous version and not
+#                         used by TaskSense; included on its own when COMPOSE_PROFILES has
 #                         bundled-redis.
 #   --dir DIR             where the image archives are (default ./images)
 #   --update-env          also write TASKSENSE_IMAGE, POSTGRES_IMAGE, CADDY_IMAGE
@@ -76,9 +76,9 @@ case "${MIRROR}" in */*|"") ;; *) die "--registry takes <host>/<path>, e.g. harb
 
 detect_runtime
 
-# A configuration copied from 1.x names 1.x's version and image, neither of
-# which exists for 2.0 — so it is read for what it says about the upgrade
-# (the 1.x database), not for the version to copy.
+# A configuration of the previous version names its version and image, neither
+# of which exists for this one — so it is read for what it says about the
+# upgrade (its database), not for the version to copy.
 V1_CONFIG=0
 env_is_v1 && V1_CONFIG=1
 if [ "${V1_CONFIG}" = "1" ] || [ -n "$(env_value MONGO_PASSWORD)" ] || [ -n "$(env_value MONGODB_URI)" ]; then
@@ -110,7 +110,7 @@ if [ "${WITH_REDIS}" = "1" ]; then
 fi
 if [ "${WITH_V1}" = "1" ]; then
   MIRROR_PAIRS+=("docker.io/library/mongo:${MONGO_TAG}|${MIRROR}/mongo:${MONGO_TAG}")
-  WHAT="${WHAT}, MongoDB ${MONGO_TAG} (the upgrade from 1.x)"
+  WHAT="${WHAT}, MongoDB ${MONGO_TAG} (the upgrade from the previous version)"
 fi
 
 push_pair() {  # push_pair <local-ref> <destination-ref>
@@ -171,7 +171,7 @@ if [ "${OFFLINE}" = "1" ]; then
     PUSHED_NAMES=" "
     [ "${#LOADED[@]}" -gt 0 ] || die "the archives named no image to push"
     for ref in "${LOADED[@]}"; do
-      name="${ref##*/}"            # mks-tasksense:2.0.0, postgres:17-alpine, caddy:2.10-alpine, mongo:7
+      name="${ref##*/}"            # mks-tasksense:1.1.0, postgres:17-alpine, caddy:2.10-alpine, mongo:7
       case "${name%%:*}" in
         "${APP_NAME}"|postgres|caddy|redis|mongo)
           push_pair "${ref}" "${MIRROR}/${name}"
@@ -186,7 +186,7 @@ if [ "${OFFLINE}" = "1" ]; then
   fi
 else
   # ── Straight from the public registries into the mirror ──────────────────
-  [ -n "${VERSION}" ] || die "which version? Pass --version, e.g. --version 2.0.0"
+  [ -n "${VERSION}" ] || die "which version? Pass --version, e.g. --version $(release_version)"
   step "Mirroring ${WHAT} into ${MIRROR}"
 
   # skopeo copies registry to registry without a local daemon and keeps the
@@ -214,11 +214,11 @@ fi
 if [ -n "${MIRROR}" ]; then
   if [ "${UPDATE_ENV}" = "1" ]; then
     require_env_file
-    # The 1.x configuration is what a rollback puts back: pointing it at the
-    # 2.0 image would leave 1.x nothing to start.
-    [ "${V1_CONFIG}" = "0" ] || die "${ENV_FILE} is a TaskSense $(env_value TASKSENSE_VERSION) configuration — not changed" \
-      "It is what a rollback to 1.x restores, so it keeps 1.x's images. Upgrade first:" \
-      "  ./scripts/upgrade.sh 2.0.0 --from-v1   (it keeps a custom TASKSENSE_IMAGE — docs/08-UPGRADE.md)" \
+    # The previous version's configuration is what a rollback puts back:
+    # pointing it at this version's image would leave it nothing to start.
+    [ "${V1_CONFIG}" = "0" ] || die "${ENV_FILE} is a TaskSense $(env_value TASKSENSE_VERSION) configuration of the previous version — not changed" \
+      "It is what a rollback to the previous version restores, so it keeps that version's images. Upgrade first:" \
+      "  ./scripts/upgrade.sh $(release_version) --from-v1   (it keeps a custom TASKSENSE_IMAGE — docs/08-UPGRADE.md)" \
       "then run this again with --update-env."
     env_set "${ENV_FILE}" TASKSENSE_IMAGE "${MIRROR}/${APP_NAME}"
     env_set "${ENV_FILE}" POSTGRES_IMAGE "${MIRROR}/postgres"
@@ -245,7 +245,7 @@ if [ -n "${MIRROR}" ]; then
 $([ "${PG_TAG}" != "${POSTGRES_DEFAULT_TAG}" ] && printf '    POSTGRES_VERSION=%s\n' "${PG_TAG}")
     CADDY_IMAGE=${MIRROR}/caddy
 $([ "${WITH_REDIS}" = "1" ] && printf '    REDIS_IMAGE=%s/redis\n' "${MIRROR}")
-$([ "${WITH_V1}" = "1" ] && printf '    MONGO_IMAGE=%s/mongo                # the upgrade from 1.x only\n' "${MIRROR}")
+$([ "${WITH_V1}" = "1" ] && printf '    MONGO_IMAGE=%s/mongo                # the upgrade from the previous version only\n' "${MIRROR}")
 $([ "${WITH_V1}" = "1" ] && [ "${MONGO_TAG}" != "7" ] && printf '    MONGO_VERSION=%s\n' "${MONGO_TAG}")
 
   (or run this again with --update-env). Then:  ./scripts/install.sh

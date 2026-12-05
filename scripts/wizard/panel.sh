@@ -19,7 +19,7 @@ WIZARD_DIR="${SCRIPT_DIR}/wizard"
 
 detect_runtime
 require_env_file
-# A 1.x configuration is upgraded, not operated from here: every action below
+# A configuration of the previous version is upgraded, not operated from here: every action below
 # assumes PostgreSQL. migrate_legacy_env says so, with the command.
 migrate_legacy_env
 
@@ -234,8 +234,8 @@ EOF
   ui_yesno "Remove the containers?" n || return 0
   compose down --remove-orphans
   # A service whose profile was switched off since it was created is not part
-  # of the project any more as far as `down` is concerned. Never 1.x's
-  # MongoDB: it is what a rollback to 1.x starts again.
+  # of the project any more as far as `down` is concerned. Never the
+  # previous version's MongoDB: it is what a rollback to it starts again.
   "${RUNTIME}" rm -f "${APP_CONTAINER}" "${WORKER_CONTAINER}" "${SYNC_CONTAINER}" "${MIGRATE_CONTAINER}" \
     "${POSTGRES_CONTAINER}" "${LB_CONTAINER}" "${REDIS_CONTAINER}" >/dev/null 2>&1 || true
   ok "containers removed"
@@ -253,12 +253,12 @@ EOF
   [ "${typed}" = "DELETE" ] || { ok "cancelled — data kept"; return 0; }
 
   # Not `compose down -v`: it removes every volume the compose file declares,
-  # and that includes 1.x's MongoDB volume — the way back to 1.x after an
-  # upgrade. The volumes go by name instead, and 1.x's files with them only
-  # when 1.x's database is not here to need them.
+  # and that includes the previous version's MongoDB volume — the way back to
+  # it after an upgrade. The volumes go by name instead, and its files with them
+  # only when its database is not here to need them.
   "${RUNTIME}" volume rm "${POSTGRES_VOLUME}" >/dev/null 2>&1 || true
   if "${RUNTIME}" volume inspect "${MONGO_VOLUME}" >/dev/null 2>&1; then
-    note "${APP_VOLUME} and ${MONGO_VOLUME} are kept: they are 1.x's data too (remove them yourself once 1.x is retired)"
+    note "${APP_VOLUME} and ${MONGO_VOLUME} are kept: they are the previous version's data too (remove them yourself once it is retired)"
   else
     "${RUNTIME}" volume rm "${APP_VOLUME}" >/dev/null 2>&1 || true
   fi

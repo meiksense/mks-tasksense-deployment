@@ -59,7 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: compose file — bundled, external PostgreSQL, import worker, replicas, the 1.x import
+      - name: compose file — bundled, external PostgreSQL, import worker, replicas, the import from the previous version
         run: ./tests/compose-topologies.sh
 
       - uses: azure/setup-helm@v4
@@ -85,7 +85,8 @@ jobs:
           [ "$(helm template t "$chart" -f "$base" --api-versions route.openshift.io/v1 | grep -c 'runAsUser:')" -eq 0 ]
           [ "$(helm template t "$chart" -f "$chart/values-openshift.yaml" -f "$base" | grep -c 'runAsUser:')" -eq 0 ]
           helm template t "$chart" -f "$chart/ci/full-values.yaml" | grep -A1 'name: AGENT_EXECUTOR' | grep -q '"off"'
-          # 2.0: every process is tasksense-worker; nothing of 1.x's runtime is left.
+          # Every process is tasksense-worker; nothing of the previous version's
+          # runtime (Node.js + MongoDB) is left.
           single="$(helm template t "$chart" -f "$base")"
           grep -q 'args: \["tasksense-worker"\]' <<<"$single"
           grep -q 'args: \["tasksense-migrate", "up"\]' <<<"$single"
@@ -96,8 +97,8 @@ jobs:
           if helm template t "$chart" -f "$base" --set migrations.prebuild.enabled=false | grep -q '"tasksense-migrate", "prebuild"'; then echo "the pre-build renders while off"; exit 1; fi
           grep -q '"tasksense-migrate", "prebuild"' <<<"$(helm template t "$chart" -f "$base" --set migrations.prebuild=null)"
           grep -q 'DATABASE_URL:' <<<"$single"
-          if grep -qE 'node dist/|/app/api/data|MONGODB_|NODE_OPTIONS|MIGRATE_ON_BOOT|REDIS_' <<<"$single"; then echo "1.x settings in a 2.0 render"; exit 1; fi
-          # API_DOCS_ENABLED (1.x: SWAGGER_ENABLED): off by
+          if grep -qE 'node dist/|/app/api/data|MONGODB_|NODE_OPTIONS|MIGRATE_ON_BOOT|REDIS_' <<<"$single"; then echo "settings of the previous version in a render of this chart"; exit 1; fi
+          # API_DOCS_ENABLED (the previous version: SWAGGER_ENABLED): off by
           # default; values that still say config.swaggerEnabled are honoured
           # while config.apiDocsEnabled is unset, and the new key wins over them.
           grep -q 'API_DOCS_ENABLED: "false"' <<<"$single"
@@ -112,7 +113,7 @@ jobs:
           if grep -q 'REDIS_' <<<"$multi"; then echo "the no-Redis replica scenario renders REDIS_*"; exit 1; fi
           hpa="$(helm template t "$chart" -f "$chart/ci/autoscaling-sentinel-values.yaml")"
           grep -q 'kind: HorizontalPodAutoscaler' <<<"$hpa"
-          grep -q 'REDIS_SENTINELS' <<<"$hpa"   # a 1.x Redis block still renders (unused by 2.0)
+          grep -q 'REDIS_SENTINELS' <<<"$hpa"   # the previous version's Redis block still renders (unused)
           api="$(helm template t "$chart" -f "$chart/ci/autoscaling-sentinel-values.yaml" -s templates/deployment.yaml)"
           if grep -qE '^  replicas:' <<<"$api"; then echo "the API Deployment under an HPA still sets replicas"; exit 1; fi
           # Upgrades: RollingUpdate by default wherever a volume both pods can
@@ -125,8 +126,8 @@ jobs:
           grep -q '^    type: Recreate' <<<"$(helm template t "$chart" -f "$chart/ci/rolling-rwo-values.yaml" --set strategy.type=Recreate -s templates/deployment.yaml)"
           rwx="$(helm template t "$chart" -f "$chart/ci/multi-replica-values.yaml" -s templates/deployment.yaml)"
           if grep -q -- '- automation' <<<"$rwx"; then echo "the API is pinned to one node on ReadWriteMany"; exit 1; fi
-          # The upgrade from 1.x: 1.x's mongodump (-9), the schema (-5), the
-          # import (-4); no 2.0 pre-upgrade dump of a database that is empty.
+          # The upgrade from the previous version: its mongodump (-9), the schema
+          # (-5), the import (-4); no pg pre-upgrade dump of a database that is empty.
           v1="$(helm template t "$chart" -f "$chart/ci/upgrade-from-v1-values.yaml" --is-upgrade)"
           grep -q 'name: t-tasksense-v1-backup' <<<"$v1"
           grep -q 'name: t-tasksense-v1-import' <<<"$v1"
@@ -134,7 +135,7 @@ jobs:
           # The import's target comes from the Secret through the environment —
           # an argument would put the password in the Pod spec.
           if grep -qE -- '--pg-url|\$\(DATABASE_URL\)' <<<"$v1"; then echo "the import Job passes the database URL on its command line"; exit 1; fi
-          if grep -q 'name: t-tasksense-pre-upgrade-backup' <<<"$v1"; then echo "a pg pre-upgrade dump renders on the upgrade from 1.x"; exit 1; fi
+          if grep -q 'name: t-tasksense-pre-upgrade-backup' <<<"$v1"; then echo "a pg pre-upgrade dump renders on the upgrade from the previous version"; exit 1; fi
           if grep -q 'tasksense-v1-' <<<"$single"; then echo "upgrade Jobs render without upgrade.fromV1"; exit 1; fi
           while IFS='|' read -r expect args; do
             [ -n "$expect" ] || continue
@@ -155,13 +156,13 @@ jobs:
           metrics.token is required|--set metrics.enabled=true
           databaseUrl is required|--set databaseUrl=
           databaseUrl must start with postgres|--set databaseUrl=mongodb://x
-          mongodbUri is a 1.x setting|--set mongodbUri=mongodb://x
-          upgrade.fromV1=true needs the 1.x database|--set upgrade.fromV1=true --set upgrade.backupMongo=false
-          upgrade.backupMongo=true takes 1.x's mongodump|--set upgrade.fromV1=true --set upgrade.mongodbUri=mongodb://m:27017
+          mongodbUri is a setting of the previous version|--set mongodbUri=mongodb://x
+          upgrade.fromV1=true needs the previous version's database|--set upgrade.fromV1=true --set upgrade.backupMongo=false
+          upgrade.backupMongo=true takes the previous version's mongodump|--set upgrade.fromV1=true --set upgrade.mongodbUri=mongodb://m:27017
           upgrade.mongodbUri must start with mongodb|--set upgrade.fromV1=true --set upgrade.mongodbUri=postgres://x --set upgrade.backupMongo=false
           no certificate is mounted|--set certs.caBundle=corp-ca.pem
           leaves too little|--set heapMb=2000
-          these values come from chart 1.0|--set config=null
+          these values come from the previous version's chart 1.0|--set config=null
           these values come from an earlier chart (no upgrade block)|--set upgrade=null
           these values come from an earlier chart (no redis block)|--set redis=null
           replicaCount=3 needs persistence.accessMode=ReadWriteMany (it is ReadWriteOnce)|--set replicaCount=3
@@ -189,7 +190,7 @@ jobs:
           grep -A1 'name: WORKER_ROLE' <<<"$aw" | grep -q 'automation'
           [ "$(grep -A1 'name: AUTOMATION_RUNNER' <<<"$aw" | grep -c '"external"')" -ge 3 ]
           if grep -A1 'name: AUTOMATION_RUNNER' <<<"$aw" | grep -q '"inline"'; then echo "a pod keeps the rules inline while the automation worker is on"; exit 1; fi
-          # Metrics: the API's /api/v1/metrics only (2.0 workers serve none).
+          # Metrics: the API's /api/v1/metrics only (the workers serve none).
           mon="$(helm template t "$chart" -f "$chart/ci/automation-worker-values.yaml" --set metrics.enabled=true --set metrics.token=ci-metrics-token-0123456789abcdef --set metrics.serviceMonitor.enabled=true -s templates/servicemonitor.yaml)"
           [ "$(grep -c '^kind: ServiceMonitor' <<<"$mon")" -eq 1 ]
           for s in scripts/helm-airgap-bundle.sh scripts/helm-airgap-load.sh scripts/wizard/platform-helm.sh; do bash -n "$s"; done
@@ -230,7 +231,7 @@ jobs:
           fi
           ./tests/env-example.sh
 
-      - name: lib.sh helpers, and a 1.x configuration refused
+      - name: lib.sh helpers, and a configuration of the previous version refused
         run: ./tests/lib-helpers.sh
 
       - name: preflight blocks what it must
@@ -239,7 +240,7 @@ jobs:
       - name: install, backup, upgrade, rollback, restore (fake docker)
         run: ./tests/lifecycle.sh
 
-      - name: the upgrade from 1.x — refusals, conversion, 1.x backup, import, rollback (fake docker)
+      - name: the upgrade from the previous version — detection, refusals, conversion, its backup, import, rollback (fake docker)
         run: ./tests/upgrade-v1.sh
 
       - name: verify-signature, load-images and the air-gap retag rule

@@ -153,7 +153,7 @@ PG_PW="$(value_of "${OUT}" POSTGRES_PASSWORD)"
 uri_safe() { case "$1" in *[/:@?\#%+=]*) echo "contains a URL-reserved character" ;; *) echo ok ;; esac; }
 check "POSTGRES_PASSWORD generated" "ok" "$([ "${#PG_PW}" -ge 24 ] && echo ok || echo "only ${#PG_PW}")"
 # docker-compose.yml substitutes it into DATABASE_URL. base64 emits / + and =,
-# and a / there ends the host part of the URL — 1.x's MongoDB URI died on it.
+# and a / there ends the host part of the URL — the previous version's MongoDB URI died on it.
 check "and is safe to put inside a connection string" "ok" "$(uri_safe "${PG_PW}")"
 
 # Choosing LDAP writes NOTHING: there are no LDAP_* variables any more —
@@ -177,10 +177,10 @@ check "AI off" "off" "$(value_of "${OUT}" AGENT_DISPATCHER)"
 # Asked, with the recommended defaults offered.
 check "session lifetime: the 12-hour default" "12" "$(value_of "${OUT}" SESSION_TTL_HOURS)"
 check "API reference off" "false" "$(value_of "${OUT}" API_DOCS_ENABLED)"
-check "under its 2.0 name only" "" "$(value_of "${OUT}" SWAGGER_ENABLED)"
+check "under its new name only" "" "$(value_of "${OUT}" SWAGGER_ENABLED)"
 
 # The profiles: the bundled database, and the example's sync worker kept — with
-# the runner that must go with it. No import worker: 2.0.0 has nothing for it.
+# the runner that must go with it. No import worker: 1.1.0 has nothing for it.
 check "the bundled database, the sync worker kept" "bundled-postgres,jira-sync" "$(value_of "${OUT}" COMPOSE_PROFILES)"
 check "and the sync runs outside the API" "external" "$(value_of "${OUT}" JIRA_SYNC_RUNNER)"
 check "the API runs every workload itself" "all" "$(value_of "${OUT}" WORKER_ROLE)"

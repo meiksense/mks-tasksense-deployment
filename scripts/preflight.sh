@@ -6,15 +6,16 @@
 #
 #   ./scripts/preflight.sh
 #   ./scripts/preflight.sh --offline              skip the registry reachability check
-#   ./scripts/preflight.sh --target-version 2.1.0 check against a version about to be installed
+#   ./scripts/preflight.sh --target-version 1.2.0 check against a version about to be installed
 #   ./scripts/preflight.sh --host-only            the host alone, before any configuration exists
 #
 # Exit 0: nothing blocks an install. Exit 1: at least one ✗ line must be fixed.
 # Warnings (!) are worth reading and never fail the run.
 #
-# It starts, stops, pulls and changes nothing. A 1.x configuration (MongoDB)
-# is refused with the way forward: ./scripts/upgrade.sh 2.0.0 --from-v1, which
-# converts it and runs this against the converted file.
+# It starts, stops, pulls and changes nothing. A configuration of the previous
+# version (Node.js + MongoDB) is refused with the way forward:
+# ./scripts/upgrade.sh <version> --from-v1, which converts it and runs this
+# against the converted file.
 
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -30,14 +31,13 @@ while [ $# -gt 0 ]; do
     --offline)        OFFLINE=1; shift ;;
     --target-version) TARGET_VERSION="${2:-}"; shift 2 ;;
     --host-only)      HOST_ONLY=1; shift ;;
-    -h|--help)        sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)        sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                die "unknown option: $1" "Run with --help." ;;
   esac
 done
 
-# The first release of these deployment files: PostgreSQL. 1.x runs from the
-# 1.x files (tasksense-deployment).
-MIN_APP_VERSION=2.0.0
+# MIN_APP_VERSION (lib.sh): the first release on PostgreSQL. The previous
+# version runs from its own deployment files (tasksense-deployment).
 # The PostgreSQL major the schema is built and tested on.
 PG_MAJOR=17
 FAILURES=0
@@ -62,7 +62,7 @@ summary() {
 
 is_uint()   { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 # What the application reads as a duration: a Go duration (30s, 5m, 1h30m) or
-# a bare number of milliseconds, as 1.x's *_MS variables were.
+# a bare number of milliseconds, as the previous version's *_MS variables were.
 is_duration() { printf '%s' "$1" | grep -Eq '^([0-9]+|([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+)$'; }
 
 # ══ 1. Container runtime ═════════════════════════════════════════════════════
@@ -144,9 +144,9 @@ if [ ! -f "${ENV_FILE}" ]; then
 fi
 ok "found"
 
-# Before anything reads it: a 1.x file describes a MongoDB installation, and
-# read as a 2.0 one it would start an empty database beside the old one. This
-# stops here, with the command that upgrades it.
+# Before anything reads it: a file of the previous version describes a MongoDB
+# installation, and read as this version's it would start an empty database
+# beside the old one. This stops here, with the command that upgrades it.
 migrate_legacy_env
 
 # Edited on Windows and copied over: every value then ends in an invisible \r,
@@ -193,7 +193,7 @@ elif ! semver_valid "${CHECK_VERSION}"; then
   fail "TASKSENSE_VERSION=${CHECK_VERSION} is not a release number (expected e.g. ${MIN_APP_VERSION})"
 elif ! version_ge "${CHECK_VERSION%%-*}" "${MIN_APP_VERSION}"; then
   fail "TaskSense ${CHECK_VERSION} is older than these deployment files support (${MIN_APP_VERSION}+, PostgreSQL)"
-  detail "1.x runs from its own deployment files (tasksense-deployment); see docs/08-UPGRADE.md for the way to 2.0."
+  detail "The previous version (Node.js + MongoDB) runs from its own deployment files (tasksense-deployment); docs/08-UPGRADE.md has the way from it to ${MIN_APP_VERSION}."
 else
   ok "TaskSense ${CHECK_VERSION}${TARGET_VERSION:+ (target; ${VERSION} configured now)}"
 fi
@@ -215,7 +215,7 @@ else ok "STORAGE_SECRET set (${#SECRET} characters)"; fi
 
 # The application validates these at boot and refuses to start on a bad one,
 # listing every problem; a list here is cheaper than a container that exits.
-# 2.0 reads an empty value as unset — the default applies — so only a value
+# The application reads an empty value as unset — the default applies — so only a value
 # that is there can be wrong.
 check_enum() {  # check_enum KEY allowed…
   local key="$1" value lower; shift
@@ -225,7 +225,7 @@ check_enum() {  # check_enum KEY allowed…
   local a; for a in "$@"; do [ "${lower}" = "${a}" ] && return 0; done
   fail "${key}=${value} is not accepted — one of: $*"
 }
-# 1.x's level names are still accepted (log = info, verbose = debug, fatal = error).
+# The previous version's level names are still accepted (log = info, verbose = debug, fatal = error).
 check_enum LOG_LEVEL debug info warn error verbose log warning fatal
 check_enum LOG_FORMAT json text
 check_enum AGENT_DISPATCHER on off
@@ -261,7 +261,7 @@ for key in DB_STATEMENT_TIMEOUT DB_CONNECT_TIMEOUT DB_CONN_MAX_LIFETIME DB_CONN_
   [ -n "${value}" ] || continue
   is_duration "${value}" || fail "${key}=${value} is not a duration — e.g. 30s, 5m, or a number of milliseconds"
 done
-# SWAGGER_ENABLED, API_DOCS_ENABLED's name until 2.0.0, is read only while the
+# SWAGGER_ENABLED, API_DOCS_ENABLED's name in the previous version, is read only while the
 # new name is unset — and checked only then.
 BOOL_KEYS="API_DOCS_ENABLED AUTH_DEMO_LOGIN MIGRATE_ON_START"
 [ -n "$(env_value API_DOCS_ENABLED)" ] || BOOL_KEYS="${BOOL_KEYS} SWAGGER_ENABLED"
@@ -289,9 +289,10 @@ case "$(env_value MIGRATE_ON_START)" in
   true|TRUE|True|1|t|T) note "MIGRATE_ON_START in .env is overridden — the stack runs migrations in its own migrate step" ;;
 esac
 
-# Settings 2.0 no longer reads. Harmless, but an operator tuning one of them
-# should know nothing listens. (MONGO_* / MONGODB_URI / MONGODB_DB are not
-# here: the import from 1.x reads them — see the Database section.)
+# Settings of the previous version this one does not read. Harmless, but an
+# operator tuning one of them should know nothing listens. (MONGO_* /
+# MONGODB_URI / MONGODB_DB are not here: the import from the previous version
+# reads them — see the Database section.)
 LEFTOVER=""
 for key in NODE_ENV NODE_OPTIONS NODE_EXTRA_CA_CERTS MIGRATE_ON_BOOT MONGODB_COMPRESSORS MONGODB_TIMEOUT_MS \
            MONGODB_OP_TIMEOUT_MS MONGODB_MIN_POOL_SIZE MONGODB_MAX_POOL_SIZE RATE_LIMIT_STORE \
@@ -302,20 +303,20 @@ for key in NODE_ENV NODE_OPTIONS NODE_EXTRA_CA_CERTS MIGRATE_ON_BOOT MONGODB_COM
 done
 LEFTOVER="${LEFTOVER}$(grep -oE '^LDAP_[A-Z_]*=' "${ENV_FILE}" | tr -d '=' | sort -u | tr '\n' ' ')"
 if [ -n "${LEFTOVER}" ]; then
-  note "not read by 2.0 and safe to delete: ${LEFTOVER% }"
+  note "not read by this version and safe to delete: ${LEFTOVER% }"
 fi
 case " ${LEFTOVER} " in
   *" NODE_EXTRA_CA_CERTS "*) note "your CA: every certificate in compose/certs is trusted (SSL_CERT_DIR=/certs) — no setting names it any more" ;;
 esac
-# A configuration carried over from 1.x names its CA files; the files
-# themselves live in the 1.x deployment's compose/certs and are easily left
-# behind — then TLS to your internal hosts fails, or the import cannot reach
-# 1.x's MongoDB.
+# A configuration carried over from the previous version names its CA files;
+# the files themselves live in that deployment's compose/certs and are easily
+# left behind — then TLS to your internal hosts fails, or the import cannot
+# reach the previous version's MongoDB.
 for v in "$(env_value NODE_EXTRA_CA_CERTS)" "$(env_value MONGODB_URI | sed -n 's/.*[?&]tlsCAFile=\([^&]*\).*/\1/p')"; do
   case "${v}" in
     /certs/?*)
       [ -f "${COMPOSE_DIR}/certs/${v#/certs/}" ] \
-        || advise "${v} is named (1.x's settings) but compose/certs/${v#/certs/} is not here — copy it from the 1.x deployment's compose/certs" ;;
+        || advise "${v} is named (the previous version's settings) but compose/certs/${v#/certs/} is not here — copy it from the previous version's compose/certs" ;;
   esac
 done
 
@@ -355,7 +356,7 @@ else
 fi
 
 # The API reference at /api-docs (endpoint list, openapi.json, guides). Its
-# switch was SWAGGER_ENABLED until 2.0.0; the application still reads that name
+# switch was SWAGGER_ENABLED in the previous version; the application still reads that name
 # while API_DOCS_ENABLED is unset.
 API_DOCS_KEY=API_DOCS_ENABLED
 API_DOCS="$(env_value API_DOCS_ENABLED)"
@@ -400,10 +401,10 @@ for p in $(printf '%s' "${PROFILES}" | tr ',' ' '); do
   case "${p}" in
     bundled-postgres|import-worker|jira-sync|replicas|bundled-redis) ;;
     bundled-mongo)
-      fail "COMPOSE_PROFILES names bundled-mongo, the 1.x database — 2.0's is bundled-postgres"
-      detail "Coming from 1.x with data: ./scripts/upgrade.sh 2.0.0 --from-v1 converts the configuration (docs/08-UPGRADE.md)." ;;
+      fail "COMPOSE_PROFILES names bundled-mongo, the previous version's database — this version's is bundled-postgres"
+      detail "Coming from the previous version with data: ./scripts/upgrade.sh $(release_version) --from-v1 converts the configuration (docs/08-UPGRADE.md)." ;;
     v1-mongo|v1-import)
-      fail "COMPOSE_PROFILES names ${p} — the upgrade from 1.x starts it for the import itself; never list it here" ;;
+      fail "COMPOSE_PROFILES names ${p} — the upgrade from the previous version starts it for the import itself; never list it here" ;;
     *) fail "COMPOSE_PROFILES names '${p}', which is not a profile — use bundled-postgres, jira-sync, import-worker, replicas and bundled-redis" ;;
   esac
 done
@@ -432,7 +433,7 @@ elif [ "${BUNDLED}" = "1" ]; then
     fail "the PostgreSQL image tag is '${PG_TAG}' — pin major ${PG_MAJOR} (POSTGRES_VERSION=${POSTGRES_DEFAULT_TAG}, or a full 17.x tag)"
     detail "A data directory opens only under the major version that created it; a moving tag eventually changes it."
   elif [ "${PG_TAG_MAJOR}" != "${PG_MAJOR}" ]; then
-    fail "POSTGRES_VERSION=${PG_TAG} is PostgreSQL ${PG_TAG_MAJOR} — 2.0 is built and tested on ${PG_MAJOR}"
+    fail "POSTGRES_VERSION=${PG_TAG} is PostgreSQL ${PG_TAG_MAJOR} — TaskSense is built and tested on ${PG_MAJOR}"
   fi
 
   for key in POSTGRES_USER POSTGRES_DB; do
@@ -538,18 +539,19 @@ else
   fi
 fi
 
-# The 1.x side of an upgrade: read by the import only, never by 2.0 itself.
+# The previous version's side of an upgrade: read by the import only, never by
+# the application itself.
 V1_URI="$(env_value MONGODB_URI)"
 if [ -n "${V1_URI}" ] || [ -n "$(env_value MONGO_PASSWORD)" ]; then
-  note "MONGO_* / MONGODB_* are read only by the import from 1.x (upgrade.sh --from-v1, import-v1.sh) — delete them once the upgrade is signed off"
+  note "MONGO_* / MONGODB_* are read only by the import from the previous version (upgrade.sh --from-v1, import-v1.sh) — delete them once the upgrade is signed off"
   case "${V1_URI}" in
     ""|mongodb://*|mongodb+srv://*) ;;
-    *) fail "MONGODB_URI (the 1.x database the import reads) must start with mongodb:// or mongodb+srv://" ;;
+    *) fail "MONGODB_URI (the previous version's database the import reads) must start with mongodb:// or mongodb+srv://" ;;
   esac
 fi
 
 # ══ 5b. API processes ════════════════════════════════════════════════════════
-# One by default. Several with the replicas profile: 2.0 keeps sessions,
+# One by default. Several with the replicas profile: TaskSense keeps sessions,
 # sign-in tickets, rate-limit counters, live-update fan-out and the background
 # queue in PostgreSQL, so the copies need nothing else — no Redis.
 step "API processes"
@@ -587,7 +589,8 @@ else
   fi
 fi
 
-# Redis: kept from 1.x for a possible later use, not used by TaskSense 2.0.
+# Redis: kept from the previous version for a possible later use, not used by
+# TaskSense.
 # Only what would stop the stack from starting is refused: the application
 # still refuses a REDIS_URL that is not a redis:// URL, and the bundled Redis
 # is built from BUNDLED_REDIS_PASSWORD.
@@ -598,19 +601,19 @@ case "${RURL}" in
 esac
 if bundled_redis_enabled; then
   if ! profile_enabled replicas; then
-    advise "bundled-redis is in COMPOSE_PROFILES without replicas — it is part of the replicas topology only, and TaskSense 2.0 does not use it"
+    advise "bundled-redis is in COMPOSE_PROFILES without replicas — it is part of the replicas topology only, and TaskSense does not use it"
   else
     RPASS="$(env_value BUNDLED_REDIS_PASSWORD)"
     case "${RPASS}" in
-      "") fail "BUNDLED_REDIS_PASSWORD is empty — the bundled Redis does not start without one. Generate: openssl rand -hex 24 (or remove bundled-redis: 2.0 does not use it)" ;;
+      "") fail "BUNDLED_REDIS_PASSWORD is empty — the bundled Redis does not start without one. Generate: openssl rand -hex 24 (or remove bundled-redis: TaskSense does not use it)" ;;
       *[!A-Za-z0-9._~-]*)
         fail "BUNDLED_REDIS_PASSWORD contains characters a connection string would have to encode — it is placed inside REDIS_URL"
         detail "Use a hex password:  openssl rand -hex 24" ;;
-      *) note "bundled Redis ($(redis_image)) is on — optional, TaskSense 2.0 does not use it" ;;
+      *) note "bundled Redis ($(redis_image)) is on — optional, TaskSense does not use it" ;;
     esac
   fi
 elif external_redis; then
-  note "a Redis is configured (REDIS_URL / REDIS_SENTINELS / REDIS_CLUSTER_NODES) — kept from 1.x; TaskSense 2.0 does not use it"
+  note "a Redis is configured (REDIS_URL / REDIS_SENTINELS / REDIS_CLUSTER_NODES) — kept from the previous version; TaskSense does not use it"
 fi
 
 # ══ 6. Workers ═══════════════════════════════════════════════════════════════
@@ -742,12 +745,12 @@ step "Images"
 IMAGE_SET="$(env_value TASKSENSE_IMAGE)"
 APP_IMG="$(app_image "${CHECK_VERSION}")"
 if is_v1_image "${IMAGE_SET}"; then
-  fail "TASKSENSE_IMAGE=${IMAGE_SET} is the 1.x image — 2.0 is ${DEFAULT_IMAGE}"
-  detail "Remove the line (the default is right), or point it at your mirror's copy of the 2.0 image."
+  fail "TASKSENSE_IMAGE=${IMAGE_SET} is the previous version's image — this version's is ${DEFAULT_IMAGE}"
+  detail "Remove the line (the default is right), or point it at your mirror's copy of ${DEFAULT_IMAGE}."
 else
   ok "application: ${APP_IMG}"
   case "${IMAGE_SET}" in
-    */tasksense) advise "TASKSENSE_IMAGE=${IMAGE_SET} ends in /tasksense, 1.x's name — make sure that path holds 2.0 ($(basename "${DEFAULT_IMAGE}"))" ;;
+    */tasksense) advise "TASKSENSE_IMAGE=${IMAGE_SET} ends in /tasksense, the previous version's name — make sure that path holds $(basename "${DEFAULT_IMAGE}")" ;;
   esac
 fi
 ok "database$([ "${BUNDLED}" = "1" ] || printf ' tools (pg_dump)'): ${PG_IMAGE}"
@@ -807,7 +810,8 @@ fi
 # attempt or another product — a different Compose project, or a plain
 # `docker run` — makes `up` fail halfway with "Conflict. The container name …
 # is already in use", after the images were pulled and the volumes created.
-# 1.x's containers are the same Compose project, so they are no clash.
+# The previous version's containers are the same Compose project, so they are
+# no clash.
 if [ "${RUNTIME_OK}" = "1" ]; then
   CLASHES=0
   for name in "${POSTGRES_CONTAINER}" "${MIGRATE_CONTAINER}" "${APP_CONTAINER}" "${WORKER_CONTAINER}" "${SYNC_CONTAINER}" \

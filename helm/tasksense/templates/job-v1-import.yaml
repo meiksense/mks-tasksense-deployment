@@ -2,9 +2,9 @@
 {{- if and (include "tasksense.fromV1" .) .Values.upgrade.importData }}
 {{- $reports := ternary "/backups" "/reports" (eq (toString .Values.backup.enabled) "true") }}
 {{- $prefix := printf "%s/v1-import-rev%d" $reports (int .Release.Revision) }}
-# The upgrade from 1.x, step 3: tasksense-mongo-import copies the 1.x data
-# into the freshly migrated PostgreSQL — after the migration Job (-5), before
-# any 2.0 pod starts. It reads MongoDB and never writes to it.
+# The upgrade from the previous version, step 3: tasksense-mongo-import copies
+# its data into the freshly migrated PostgreSQL — after the migration Job (-5),
+# before any pod of this release starts. It reads MongoDB and never writes to it.
 #
 #   preflight  (init)  blocking findings stop the upgrade, unless
 #                      upgrade.acceptFindings (the rows are then recorded as

@@ -2,8 +2,8 @@
 #
 # Verifies a downloaded release file before you trust it.
 #
-#   ./scripts/verify-signature.sh tasksense-onprem-2.0.0.tar.gz
-#   ./scripts/verify-signature.sh mks-tasksense-deployment-2.0.0.tar.gz tasksense-2.0.0.tgz
+#   ./scripts/verify-signature.sh tasksense-onprem-1.1.0.tar.gz
+#   ./scripts/verify-signature.sh mks-tasksense-deployment-1.1.0.tar.gz tasksense-1.1.0.tgz
 #   ./scripts/verify-signature.sh <file> --key /path/to/cosign.pub
 #   ./scripts/verify-signature.sh <file> --allow-unverified   checksum only — loudly
 #

@@ -29,7 +29,7 @@ spec:
     {{- else }}
     # The old pods stop before the new ones start: a short outage on every
     # upgrade. Chosen with strategy.type: Recreate (a release that is not
-    # rolling-safe — the upgrade from 1.x is one), and the only way without a
+    # rolling-safe — the upgrade from the previous version is one), and the only way without a
     # persistent volume or with a ReadWriteOncePod volume (one pod may mount it).
     type: Recreate
     {{- end }}

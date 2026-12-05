@@ -11,16 +11,17 @@ bring your own — a PostgreSQL 17 container. Optionally, for a large
 installation on one large host, several API processes behind a bundled load
 balancer ([the `replicas` profile](#several-api-processes-the-replicas-profile)).
 
-> **This guide installs TaskSense 2.0.0 or later.** Upgrading an existing 1.x
-> installation is not a fresh install: its data moves from MongoDB to
-> PostgreSQL. Follow [08-UPGRADE › Upgrading from 1.x to 2.0](08-UPGRADE.md#upgrading-from-1x-to-20)
-> instead. For a new 1.x installation, use the 1.x repository,
-> <https://github.com/meiksense/tasksense-deployment>.
+> **This guide installs TaskSense 1.1.0 or later.** Upgrading an existing
+> installation of the previous version (Node.js + MongoDB) is not a fresh
+> install: its data moves from MongoDB to PostgreSQL. Follow
+> [08-UPGRADE › Upgrading from the previous version](08-UPGRADE.md#upgrading-from-the-previous-version)
+> instead. For a new installation of the previous version, use its own
+> repository, <https://github.com/meiksense/tasksense-deployment>.
 
-> **Not in 2.0:** the service desk, ITSM and ITAM (customer portal, SLAs,
-> queues, request types, assets). They are designed separately and come in a
-> later 2.x release; an installation that uses them stays on 1.x until then
-> ([08-UPGRADE](08-UPGRADE.md#what-is-not-in-20)).
+> **Not in TaskSense 1.1.0:** the service desk, ITSM and ITAM (customer portal,
+> SLAs, queues, request types, assets). They are designed separately and come
+> in a later release; an installation that uses them stays on the previous
+> version until then ([08-UPGRADE](08-UPGRADE.md#what-is-not-in-tasksense-110)).
 
 There are two ways through it, and they produce the same installation:
 
@@ -65,7 +66,7 @@ rule, a certificate or a database account that was not ready.
 | What | Used for |
 | --- | --- |
 | **Registry token** | Pulling the private images (step 2). Read-only. |
-| **Version number** | `TASKSENSE_VERSION` (step 4), at least `2.0.0`. |
+| **Version number** | `TASKSENSE_VERSION` (step 4), at least `1.1.0`. |
 | **Licence key** | A single `tsl_…` line for `LICENSE_KEY` (step 4). Optional — without it the free-tier limits apply. |
 
 No internet on the server? Use the offline bundle instead of steps 1–2 —
@@ -79,7 +80,7 @@ continue at step 3.
 ```bash
 git clone https://github.com/meiksense/mks-tasksense-deployment.git
 cd mks-tasksense-deployment
-git checkout v2.0.0          # the release you were told to install
+git checkout v1.1.0          # the release you were told to install
 ```
 
 This repository holds **only** deployment files — the Compose stack, the Helm
@@ -156,7 +157,7 @@ ${EDITOR:-vi} compose/.env
 The file explains every setting where it appears. These have no default:
 
 ```dotenv
-TASKSENSE_VERSION=2.0.0                          # pin it; never "latest"
+TASKSENSE_VERSION=1.1.0                          # pin it; never "latest"
 APP_URL=https://tasksense.corp.internal          # what users type
 CORS_ALLOWED_ORIGINS=https://tasksense.corp.internal
 FIRST_ADMIN_EMAIL=tasksense-admin@corp.internal  # becomes the administrator
@@ -262,7 +263,7 @@ Expected ending (abridged):
 
 ```
 ==> Installed
-  {"version":"2.0.0","commit":"…","builtAt":"…","service":"tasksense-api"}
+  {"version":"1.1.0","commit":"…","builtAt":"…","service":"tasksense-api"}
 
   TaskSense is running.
 
@@ -343,7 +344,7 @@ failed half-way (it is *dirty*) — the log says which;
 curl -s http://127.0.0.1:3000/api/v1/version
 ```
 
-Expected: `{"version":"2.0.0","commit":"…","builtAt":"…","service":"tasksense-api"}`.
+Expected: `{"version":"1.1.0","commit":"…","builtAt":"…","service":"tasksense-api"}`.
 Confirm a deployment by the commit, not only the tag.
 
 To watch the log live:
@@ -510,9 +511,9 @@ Before handing it to users — the full list, with the reasoning, is in
 The Jira two-way sync and the Jira and Confluence migrations over the API run
 in their own container, `tasksense-sync`, from the same image
 (`WORKER_ROLE=sync`), so reading a whole Jira site never shares memory with the
-people using the product. In 2.x these are **being ported**: the sync worker is
-in place and runs them as they arrive — the release notes of your 2.x version
-say what is there. Until an administrator connects Jira it only answers its
+people using the product. These are **being ported**: the sync worker is in
+place and runs them as they arrive — the release notes of your version say what
+is there. Until an administrator connects Jira it only answers its
 health check.
 
 It is on in `.env.example`:
@@ -568,7 +569,8 @@ The import worker is a second process from the same image
 (`WORKER_ROLE=worker`) that runs imports only — nothing user-facing — so a
 long import never competes with users for memory and CPU. Its main workload,
 the Jira site-backup (`entities.xml`) import, **is not yet available in
-2.0.0; it follows in 2.x.** On 2.0.0 there is no reason to turn it on.
+1.1.0; it follows in a later release.** On 1.1.0 there is no reason to turn it
+on.
 
 When a release that needs it says so:
 
@@ -640,8 +642,8 @@ when `replicas` is in `COMPOSE_PROFILES`. What then runs:
 | `lb` | `tasksense-lb` | Caddy on `BIND_ADDRESS:HTTP_PORT` — where `tasksense-app` was. Round robin over the healthy replicas, found through Docker's DNS; checks `/api/v1/health/ready`; streams flushed immediately; appends to `X-Forwarded-For`. Plain HTTP: your reverse proxy (step 8) stays as it is |
 | `sync`, `migrate`, `postgres` | as before | |
 
-The `bundled-redis` profile still exists, exactly as in 1.x, but TaskSense 2.0
-does not use Redis — leave it out.
+The `bundled-redis` profile still exists, exactly as in the previous version,
+but TaskSense does not use Redis — leave it out.
 
 Check it:
 
@@ -674,8 +676,8 @@ the port, and starts the single `tasksense-app`.
 ```bash
 ./tasksense status                                         # health, version, containers
 docker compose -f compose/docker-compose.yml logs -f app   # follow the log (replicas: add -f compose/docker-compose.replicas.yml)
-./scripts/upgrade.sh 2.0.1                                 # backup, migrate, restart, verify
-./scripts/rollback.sh                                      # back to the previous version and its data
+./scripts/upgrade.sh 1.2.0                                 # backup, migrate, restart, verify
+./scripts/rollback.sh                                      # back to the version before the upgrade, and its data
 ./scripts/backup.sh                                        # database + files + configuration
 ./scripts/restore.sh <archive>                             # restore from a backup
 ./scripts/collect-diagnostics.sh                           # bundle for support (secrets masked)
@@ -689,8 +691,9 @@ sudo systemctl enable docker
 ```
 
 Upgrading: [08-UPGRADE](08-UPGRADE.md) — always `git pull` (or the new
-deployment archive) first. Coming from 1.x:
-[08-UPGRADE › Upgrading from 1.x to 2.0](08-UPGRADE.md#upgrading-from-1x-to-20).
+deployment archive) first. Coming from the previous version (Node.js +
+MongoDB):
+[08-UPGRADE › Upgrading from the previous version](08-UPGRADE.md#upgrading-from-the-previous-version).
 
 ---
 
@@ -714,10 +717,11 @@ rm -f compose/.env                                      # holds the secrets
 
 `down -v` deletes `tasksense-app-data` (attachments, staged uploads, the
 application's own snapshots) and `tasksense-postgres-data` (the bundled
-database). On a host upgraded from 1.x it can also remove
-`tasksense-mongo-data`, the 1.x MongoDB kept untouched for a rollback — keep a
-1.x backup before you run it. Backups under `./backups/` and anything in
-`compose/certs/` are plain files it never touches. An external database is not
+database). On a host upgraded from the previous version it can also remove
+`tasksense-mongo-data`, the previous version's MongoDB kept untouched for a
+rollback — keep a backup of the previous version before you run it. Backups
+under `./backups/` and anything in `compose/certs/` are plain files it never
+touches. An external database is not
 touched either — drop the `tasksense` database there with your DBA.
 
 ---
@@ -728,7 +732,7 @@ touched either — drop the `tasksense` database there with your DBA.
 | --- | --- |
 | Every setting explained | [17-ENVIRONMENT](17-ENVIRONMENT.md) |
 | Your own PostgreSQL | [16-EXTERNAL-DATABASES](16-EXTERNAL-DATABASES.md) |
-| Upgrading from 1.x | [08-UPGRADE](08-UPGRADE.md#upgrading-from-1x-to-20) |
+| Upgrading from the previous version | [08-UPGRADE](08-UPGRADE.md#upgrading-from-the-previous-version) |
 | Directory and SSO sign-in | [05-IDENTITY](05-IDENTITY.md) |
 | Backups and disaster recovery | [07-BACKUP-DR](07-BACKUP-DR.md) |
 | Capacity and availability | [11-SIZING](11-SIZING.md), [15-SCALING-AND-HA](15-SCALING-AND-HA.md) |

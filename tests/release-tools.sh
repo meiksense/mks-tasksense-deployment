@@ -131,8 +131,8 @@ contains "the application, at the version the bundle ships" \
 contains "and PostgreSQL, which an air-gapped host needs just as much — for backups too" \
   "skopeo copy --all docker://docker.io/library/postgres:17-alpine docker://${MIR}/postgres:17-alpine" "$(docker_calls)"
 contains "and the replicas profile's load balancer" "docker://${MIR}/caddy:2.10-alpine" "$(docker_calls)"
-lacks "but not MongoDB, which only the upgrade from 1.x needs" "mongo" "$(docker_calls)"
-lacks "nor Redis, which 2.0 does not use" "redis" "$(docker_calls)"
+lacks "but not MongoDB, which only the upgrade from the previous version needs" "mongo" "$(docker_calls)"
+lacks "nor Redis, which TaskSense does not use" "redis" "$(docker_calls)"
 contains "and the .env lines are named" "POSTGRES_IMAGE=${MIR}/postgres" "${out}"
 contains "the application's too" "TASKSENSE_IMAGE=${MIR}/mks-tasksense" "${out}"
 
@@ -142,20 +142,20 @@ PATH="${WORK}/skopeo-bin:${PATH}" "${SANDBOX}/scripts/load-images.sh" --registry
 contains "--version and --postgres-version choose the tags" \
   "skopeo copy --all docker://ghcr.io/meiksense/mks-tasksense:2.4.2 docker://${MIR}/mks-tasksense:2.4.2" "$(docker_calls)"
 contains "a trailing slash on the registry is harmless" "docker://${MIR}/postgres:17.6-alpine" "$(docker_calls)"
-contains "--with-v1-tools adds MongoDB for the upgrade from 1.x" "docker://docker.io/library/mongo:7.0.14 docker://${MIR}/mongo:7.0.14" "$(docker_calls)"
+contains "--with-v1-tools adds MongoDB for the upgrade from the previous version" "docker://docker.io/library/mongo:7.0.14 docker://${MIR}/mongo:7.0.14" "$(docker_calls)"
 
-# A configuration copied from 1.x: what it says about the upgrade is used —
-# MongoDB comes along — but not its version, which 2.0 does not have.
+# A configuration of the previous version: what it says about the upgrade is
+# used — MongoDB comes along — but not its version, which is not this line's.
 printf 'TASKSENSE_VERSION=1.1.6\nCOMPOSE_PROFILES=bundled-mongo\nMONGO_PASSWORD=x\n' > "${SANDBOX}/compose/.env"
 before_env="$(cat "${SANDBOX}/compose/.env")"
 : > "${FAKE_LOG}"
 out="$(PATH="${WORK}/skopeo-bin:${PATH}" "${SANDBOX}/scripts/load-images.sh" --registry "${MIR}" 2>&1)"; rc=$?
-check "beside a 1.x configuration: mirrors" "0" "${rc}"
-contains "this bundle's 2.0, not 1.x's version" "docker://${MIR}/mks-tasksense:${V}" "$(docker_calls)"
+check "beside a configuration of the previous version: mirrors" "0" "${rc}"
+contains "this bundle's version, not the previous version's" "docker://${MIR}/mks-tasksense:${V}" "$(docker_calls)"
 contains "with MongoDB, for the upgrade" "docker://${MIR}/mongo:7" "$(docker_calls)"
 out="$(PATH="${WORK}/skopeo-bin:${PATH}" "${SANDBOX}/scripts/load-images.sh" --registry "${MIR}" --update-env 2>&1)"; rc=$?
-check "--update-env refuses to point 1.x's configuration at 2.0's images" "1" "${rc}"
-contains "saying why" "It is what a rollback to 1.x restores" "${out}"
+check "--update-env refuses to point the previous version's configuration at this version's images" "1" "${rc}"
+contains "saying why" "It is what a rollback to the previous version restores" "${out}"
 check "and leaves it alone" "${before_env}" "$(cat "${SANDBOX}/compose/.env")"
 rm -f "${SANDBOX}/compose/.env"
 
@@ -234,7 +234,7 @@ out="$("${BUNDLE}/helm-airgap-load.sh" harbor.acme.invalid --dry-run 2>&1)"; rc=
 check "the loader verifies and plans without pushing" "0" "${rc}"
 contains "the application: host replaced, path kept" "ghcr.io/meiksense/mks-tasksense:${V} -> harbor.acme.invalid/meiksense/mks-tasksense:${V}" "${out}"
 contains "PostgreSQL: a Docker Hub official image gains library/" "postgres:17-alpine -> harbor.acme.invalid/library/postgres:17-alpine" "${out}"
-contains "MongoDB too, when the bundle carries the 1.x tools" "mongo:7 -> harbor.acme.invalid/library/mongo:7" "${out}"
+contains "MongoDB too, when the bundle carries the tools for the upgrade from the previous version" "mongo:7 -> harbor.acme.invalid/library/mongo:7" "${out}"
 printf 'tampered' > "${BUNDLE}/images.tar"
 out="$("${BUNDLE}/helm-airgap-load.sh" harbor.acme.invalid --dry-run 2>&1)"; rc=$?
 check "a bundle that does not verify is refused" "1" "${rc}"

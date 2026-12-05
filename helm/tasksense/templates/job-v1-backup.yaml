@@ -1,13 +1,13 @@
 {{- include "tasksense.validate" . -}}
 {{- if and (include "tasksense.fromV1" .) .Values.upgrade.backupMongo .Values.backup.enabled }}
-# The upgrade from 1.x, step 1: 1.x's own backup — a mongodump of the 1.x
-# database onto the backups claim, before anything else runs. MongoDB is only
-# read, here and by the import; this file is what a rollback to 1.x restores
+# The upgrade from the previous version, step 1: its own backup — a mongodump
+# of its database onto the backups claim, before anything else runs. MongoDB is
+# only read, here and by the import; this file is what a rollback to it restores
 # if it ever needs more than the untouched database.
 #
 # Hook order (weights): -10 config copies, -9 this dump, -5 the schema
 # migration on PostgreSQL, -4 the import. A failed dump stops the upgrade
-# before 2.0 has done anything.
+# before this chart's version has done anything.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -58,7 +58,7 @@ spec:
             - name: RELEASE_REVISION
               value: {{ .Release.Revision | quote }}
             - name: FROM_VERSION
-              value: {{ include "tasksense.previousVersion" . | default "1.x" | quote }}
+              value: {{ include "tasksense.previousVersion" . | default "previous" | quote }}
             - name: APP_VERSION
               value: {{ include "tasksense.appVersion" . | quote }}
           resources: {{- toYaml .Values.backup.resources | nindent 12 }}

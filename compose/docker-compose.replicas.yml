@@ -1,4 +1,4 @@
-# TaskSense 2.0 — several API processes on one host (Docker Compose ≥ 2.24.4).
+# TaskSense — several API processes on one host (Docker Compose ≥ 2.24.4).
 #
 # An override of docker-compose.yml, never used on its own. You do not name it
 # yourself: put `replicas` in COMPOSE_PROFILES and the scripts add it —
@@ -19,9 +19,9 @@
 #            runs once per period under a PostgreSQL advisory lock.
 #   lb       (new) a load balancer on BIND_ADDRESS:HTTP_PORT, where the app
 #            used to be, so the reverse proxy in front needs no change.
-#   redis    (profile bundled-redis) OPTIONAL — not used by TaskSense 2.0.
+#   redis    (profile bundled-redis) OPTIONAL — not used by TaskSense.
 #            Kept, with REDIS_URL / REDIS_SENTINELS / REDIS_CLUSTER_NODES, for a
-#            possible later use after load tests. 2.0 ignores them; the copies
+#            possible later use after load tests. TaskSense ignores them; the copies
 #            never wait for it and never need it.
 #
 # The import worker (import-worker profile) is optional: every copy runs
@@ -34,7 +34,7 @@ x-logging: &logging
     max-size: "50m"
     max-file: "5"
 
-# Kept from 1.x, currently unused by 2.0: REDIS_URL from .env when you run your
+# Kept from the previous version, currently unused: REDIS_URL from .env when you run your
 # own; otherwise the bundled one, when BUNDLED_REDIS_PASSWORD says it is in
 # use; otherwise empty. `environment` outranks `env_file`, so the first case
 # has to be spelled out or it would be replaced.
@@ -138,7 +138,7 @@ services:
     # line, where `ps` on this host would show it. No persistence: no RDB
     # snapshots, no AOF, no volume. Everything in it — URL tickets, lockout
     # and rate-limit counters, the status of jobs a browser is polling,
-    # pub/sub — is short-lived. OPTIONAL and unused by 2.0 (kept from 1.x).
+    # pub/sub — is short-lived. OPTIONAL and unused (kept from the previous version).
     # noeviction: a full Redis refuses writes rather than silently dropping a
     # lockout count.
     user: redis

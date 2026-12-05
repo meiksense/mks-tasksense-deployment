@@ -16,7 +16,7 @@ metadata:
     # (pre-upgrade hooks run before the Deployments change), so no write waits
     # on them; `up` then finds them (CREATE INDEX IF NOT EXISTS) instead of
     # building them in its transaction with those tables' writes held. On a
-    # fresh database — every install, the upgrade from 1.x — it has nothing to
+    # fresh database — every install, the upgrade from the previous version — it has nothing to
     # do. activeDeadlineSeconds covers both containers.
     #
     # The migrator is safe under concurrency on its own (it takes a PostgreSQL
@@ -24,9 +24,9 @@ metadata:
     # buys is that a failed migration fails the *upgrade*, visibly, instead of
     # leaving the pods crash-looping while the release reports success.
     #
-    # Weight -5: after the hook config copies (-10), 1.x's mongodump on an
-    # upgrade from 1.x (-9) and the pre-upgrade dump (-8); before the import
-    # from 1.x (-4). Keep `helm --timeout` above activeDeadlineSeconds.
+    # Weight -5: after the hook config copies (-10), the previous version's
+    # mongodump on an upgrade from it (-9) and the pre-upgrade dump (-8); before
+    # the import from it (-4). Keep `helm --timeout` above activeDeadlineSeconds.
     "helm.sh/hook": pre-install,pre-upgrade
     "helm.sh/hook-weight": "-5"
     # Kept after success so its log can be read; ttlSecondsAfterFinished

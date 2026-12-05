@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Installs TaskSense 2.0 on this host, as compose/.env describes it.
+# Installs TaskSense on this host, as compose/.env describes it.
 #
 #   ./scripts/install.sh                   pull the images (ghcr.io, or your mirror)
 #   ./scripts/install.sh --offline         load them from ./images (offline bundle)
@@ -12,7 +12,8 @@
 # replicas for several API processes behind a load balancer. The migrate step
 # runs first, every time; the app starts only once it has succeeded.
 #
-# A 1.x configuration is refused here: ./scripts/upgrade.sh 2.0.0 --from-v1.
+# A configuration of the previous version (Node.js + MongoDB) is refused here:
+# ./scripts/upgrade.sh <version> --from-v1.
 #
 # Safe to re-run: it starts what is not running and leaves existing data alone.
 
@@ -25,7 +26,7 @@ for arg in "$@"; do
   case "${arg}" in
     --offline)        OFFLINE=1 ;;
     --skip-preflight) SKIP_PREFLIGHT=1 ;;
-    -h|--help)        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)        sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                die "unknown option: ${arg}" "Run with --help." ;;
   esac
 done
@@ -59,7 +60,7 @@ if jira_sync_enabled; then note "sync worker: on — the Jira and Confluence syn
 if replicas_enabled; then
   REPS="$(env_value APP_REPLICAS)"
   note "API: ${REPS:-3} processes behind ${LB_CONTAINER} ($(caddy_image)), sharing PostgreSQL"
-  if bundled_redis_enabled; then note "bundled-redis is on: optional, TaskSense 2.0 does not use it"; fi
+  if bundled_redis_enabled; then note "bundled-redis is on: optional, TaskSense does not use it"; fi
 fi
 
 if [ "${SKIP_PREFLIGHT}" = "0" ]; then

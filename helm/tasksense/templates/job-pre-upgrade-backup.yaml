@@ -1,10 +1,10 @@
 {{- include "tasksense.validate" . -}}
 {{- if and (include "tasksense.preUpgradeBackup" .) (not (include "tasksense.fromV1" .)) }}
 # A pg_dump of the database taken BEFORE the migration Job runs, on every
-# upgrade within 2.x. Migrations are forward-only: going back to the previous
+# upgrade from TaskSense 1.1.0 or later. Migrations are forward-only: going back to the previous
 # version means restoring this file (docs/02-INSTALL-KUBERNETES.md, "Rollback").
-# (On the upgrade from 1.x there is no PostgreSQL to dump yet: 1.x's mongodump
-# Job runs instead.)
+# (On the upgrade from the previous version there is no PostgreSQL to dump yet:
+# its mongodump Job runs instead.)
 #
 # Hook order (weights): -10 config copies, -8 this dump, -5 migrations. Helm
 # waits for each Job to complete before the next, so a failed dump stops the

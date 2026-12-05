@@ -27,8 +27,9 @@
 # execution sandbox ships on-premise), and the import worker always comes with
 # WORKER_ROLE=api.
 #
-# A configuration copied from 1.x (MongoDB) is never edited here: the upgrade
-# converts it, with its data — ./scripts/upgrade.sh 2.0.0 --from-v1.
+# A configuration of the previous version (Node.js + MongoDB) is never edited
+# here: the upgrade converts it, with its data — ./scripts/upgrade.sh <version>
+# --from-v1.
 
 # shellcheck source=../lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib.sh"
@@ -91,7 +92,7 @@ load_current() {
     case "${key}" in *[!A-Z0-9_]*|"") continue ;; esac
     cfg_set "${key}" "${line#*=}"
   done < "${from}"
-  # 1.x's SWAGGER_ENABLED is API_DOCS_ENABLED now. Its value
+  # The previous version's SWAGGER_ENABLED is API_DOCS_ENABLED now. Its value
   # carries over unless the new name already holds one (then the old line is
   # ignored by the application anyway), and the old line is not written back.
   if cfg_has SWAGGER_ENABLED; then
@@ -492,14 +493,14 @@ section_storage() {
   cfg_set STORAGE_MAX_FILE_MB "${UI_VALUE}"
   ui_hint "Set the same limit on your reverse proxy (nginx: client_max_body_size ${UI_VALUE}m), or a large upload is rejected by the proxy before it reaches TaskSense."
 
-  # Not a question in 2.0.0: the Jira site-backup (entities.xml) import, which
-  # is what the import worker runs, follows in a 2.x release. A worker that
+  # Not a question in 1.1.0: the Jira site-backup (entities.xml) import, which
+  # is what the import worker runs, follows in a later release. A worker that
   # an operator turned on by hand is left as it is.
   printf '\n'
   if profile_on import-worker; then
     note "import worker: on (COMPOSE_PROFILES), with WORKER_ROLE=$(cfg_get WORKER_ROLE) — left as it is"
   else
-    note "Jira projects come in through the Jira sync (connect Jira in Admin → Integrations after the install); the site-backup import follows in a 2.x release"
+    note "Jira projects come in through the Jira sync (connect Jira in Admin → Integrations after the install); the site-backup import follows in a later release"
   fi
 }
 
@@ -677,10 +678,11 @@ configure_all() {
 # --edit: one section at a time, against what is already there.
 configure_edit() {
   local target="${1:-${ENV_FILE}}"
-  # Rendering a 1.x file as a 2.0 one would describe an empty database beside
-  # the old one, and throw the conversion upgrade.sh does away.
-  env_is_v1 "${target}" && die "${target} is a TaskSense $(env_value TASKSENSE_VERSION "${target}") configuration — it is upgraded, not edited here" \
-    "./scripts/upgrade.sh 2.0.0 --from-v1   converts it and brings the data across (docs/08-UPGRADE.md)"
+  # Rendering the previous version's file as this version's would describe an
+  # empty database beside the old one, and throw the conversion upgrade.sh does
+  # away.
+  env_is_v1 "${target}" && die "${target} is a TaskSense $(env_value TASKSENSE_VERSION "${target}") configuration of the previous version (Node.js + MongoDB) — it is upgraded, not edited here" \
+    "./scripts/upgrade.sh $(release_version) --from-v1   converts it and brings the data across (docs/08-UPGRADE.md)"
   load_current "${target}"
   while true; do
     ui_menu "Which settings?" \

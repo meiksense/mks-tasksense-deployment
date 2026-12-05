@@ -3,19 +3,22 @@
 # Upgrades to a newer version, with a consistent backup first and a way back
 # if the new version fails.
 #
-#   ./scripts/upgrade.sh 2.1.0
-#   ./scripts/upgrade.sh 2.1.0 --offline    load the images from ./images (offline bundle)
-#   ./scripts/upgrade.sh 2.1.0 --yes        no questions; on failure, restore automatically
-#   ./scripts/upgrade.sh 2.1.0 --no-prebuild  leave the new release's large indexes
+#   ./scripts/upgrade.sh 1.2.0
+#   ./scripts/upgrade.sh 1.2.0 --offline    load the images from ./images (offline bundle)
+#   ./scripts/upgrade.sh 1.2.0 --yes        no questions; on failure, restore automatically
+#   ./scripts/upgrade.sh 1.2.0 --no-prebuild  leave the new release's large indexes
 #                                           to its migrations (built while stopped)
 #
-#   ./scripts/upgrade.sh 2.0.0 --from-v1    from 1.1.x (MongoDB) to 2.0 (PostgreSQL):
-#        [--no-import]                      an empty 2.0 (then Jira re-sync) instead of the import
+#   ./scripts/upgrade.sh 1.1.0 --from-v1    from the previous version (Node.js + MongoDB,
+#                                           its 1.1.x) to 1.1.0 or later (PostgreSQL):
+#        [--no-import]                      an empty TaskSense (then Jira re-sync) instead of the import
 #        [--accept-findings]                import past the preflight's blocking findings
-#   The 1.x → 2.0 steps are in scripts/lib-v1.sh and docs/08-UPGRADE.md: keep
-#   1.x's configuration, back 1.x up the way 1.x does, migrate PostgreSQL,
-#   import from the 1.x MongoDB (read only), start 2.0. 1.x's data is never
-#   modified: ./scripts/rollback.sh goes back to it.
+#   The previous version is told by its data store, not its number (both are
+#   1.1.x; scripts/lib.sh, env_is_v1), so 1.1.6 → 1.1.0 is this upgrade, not a
+#   downgrade. Its steps are in scripts/upgrade-v1.sh and docs/08-UPGRADE.md:
+#   keep the previous version's configuration, back it up the way it does,
+#   migrate PostgreSQL, import from its MongoDB (read only), start the new
+#   version. Its data is never modified: ./scripts/rollback.sh goes back to it.
 #
 # In order:
 #
@@ -58,29 +61,32 @@ while [ $# -gt 0 ]; do
     --no-import) NO_IMPORT=1; shift ;;
     --accept-findings) ACCEPT_FINDINGS=1; shift ;;
     --no-prebuild) NO_PREBUILD=1; shift ;;
-    -h|--help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)        die "unknown option: $1" "Run with --help." ;;
     *)         [ -z "${TARGET}" ] || die "one version at a time"; TARGET="${1#v}"; shift ;;
   esac
 done
 [ -n "${TARGET}" ] || die "usage: upgrade.sh <version> [--offline] [--yes] [--no-prebuild] [--from-v1 [--no-import] [--accept-findings]]" \
   "Releases: https://github.com/meiksense/mks-tasksense-deployment/releases"
-semver_valid "${TARGET}" || die "${TARGET} is not a release number" "Use the version from the release page, e.g. 1.2.0 — without a leading v."
+semver_valid "${TARGET}" || die "${TARGET} is not a release number" "Use the version from the release page, e.g. $(release_version) — without a leading v."
 
 detect_runtime
 require_env_file
 CURRENT="$(env_value TASKSENSE_VERSION)"
 
-# ── From 1.x ─────────────────────────────────────────────────────────────────
+# ── From the previous version (Node.js + MongoDB) ────────────────────────────
+# Told by the data store (env_is_v1), never by the number: the previous
+# version's 1.1.6 goes to 1.1.0 although the number is lower.
 if env_is_v1; then
-  [ "${FROM_V1}" = "1" ] || die "${ENV_FILE} is a TaskSense ${CURRENT} configuration (MongoDB); ${TARGET} runs on PostgreSQL" \
-    "This is the upgrade from 1.x, and it has to be asked for:" \
+  [ "${FROM_V1}" = "1" ] || die "${ENV_FILE} is a TaskSense ${CURRENT} configuration of the previous version (Node.js + MongoDB); ${TARGET} runs on PostgreSQL" \
+    "This is the upgrade from the previous version, and it has to be asked for:" \
     "  ./scripts/upgrade.sh ${TARGET} --from-v1        (read docs/08-UPGRADE.md first)"
   # shellcheck source=upgrade-v1.sh
   . "${SCRIPT_DIR}/upgrade-v1.sh"
   exit 0
 fi
-[ "${FROM_V1}" = "0" ] || die "--from-v1 is for a 1.x configuration; ${ENV_FILE} is ${CURRENT}"
+[ "${FROM_V1}" = "0" ] || die "--from-v1 is for a configuration of the previous version (MongoDB); ${ENV_FILE} is TaskSense ${CURRENT} on PostgreSQL" \
+  "Upgrade it the ordinary way:  ./scripts/upgrade.sh ${TARGET}"
 migrate_legacy_env
 
 step "Upgrade ${CURRENT} → ${TARGET}"

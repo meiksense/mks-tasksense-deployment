@@ -1,6 +1,6 @@
-# TaskSense 2.0 — On-Premise Deployment
+# TaskSense — On-Premise Deployment
 
-Everything needed to run **TaskSense 2.0** inside your own network: the Docker
+Everything needed to run **TaskSense 1.1.0 and later** inside your own network: the Docker
 Compose stack, the Helm chart (Kubernetes and OpenShift), install / upgrade /
 backup scripts, reverse-proxy and alerting examples, and the operations
 documentation.
@@ -11,8 +11,8 @@ Jira-compatible API. This repository is the **deployment surface only**: there
 is no application source here. The image is pre-built, signed and versioned,
 and you pull it from our private registry with a read-only token.
 
-**TaskSense 2.0** runs on **Go and PostgreSQL 17** (1.x ran on Node.js and
-MongoDB). The web interface, the API and sign-in are unchanged.
+**TaskSense 1.1.0** runs on **Go and PostgreSQL 17** (the previous version ran
+on Node.js and MongoDB). The web interface, the API and sign-in are unchanged.
 
 **No component of a running installation contacts the internet.** Identity,
 mail, object storage and — if you use the AI features — the language model all
@@ -20,17 +20,20 @@ point at services inside your own network.
 [docs/06-SECURITY.md](docs/06-SECURITY.md) shows how to verify that rather than
 take our word for it.
 
-> **Upgrading from 1.x?** Read [docs/08-UPGRADE.md](docs/08-UPGRADE.md#upgrading-from-1x-to-20)
-> first. A 1.1.x installation upgrades in place, side by side, or as a fresh
-> install with a Jira re-sync; its data moves from MongoDB to PostgreSQL, and
-> MongoDB is never changed, so 1.x stays available for a rollback.
+> **Upgrading from the previous version (Node.js + MongoDB)?** Read
+> [docs/08-UPGRADE.md](docs/08-UPGRADE.md#upgrading-from-the-previous-version)
+> first. An installation on the previous version's 1.1.x (best its last
+> release, 1.1.6) upgrades to TaskSense 1.1.0 in place, side by side, or as a
+> fresh install with a Jira re-sync — although 1.1.0 is a lower number than
+> 1.1.6. Its data moves from MongoDB to PostgreSQL, and MongoDB is never
+> changed, so the previous version stays available for a rollback.
 >
-> **Not in 2.0:** the service desk, ITSM and ITAM (customer portal, SLAs,
-> queues, request types, assets). They are designed separately and come in a
-> later 2.x release. **An installation that uses them stays on 1.x until
-> then.**
+> **Not in TaskSense 1.1.0:** the service desk, ITSM and ITAM (customer portal,
+> SLAs, queues, request types, assets). They are designed separately and come
+> in a later release. **An installation that uses them stays on the previous
+> version until then.**
 >
-> **Installing or running 1.x?** Use the 1.x deployment files:
+> **Installing or running the previous version?** Use its own deployment files:
 > <https://github.com/meiksense/tasksense-deployment>.
 
 ---
@@ -144,7 +147,7 @@ EOF
 # 5. Install from the OCI registry (migrations run first, as a hook Job)
 echo '<TOKEN>' | helm registry login ghcr.io -u meiksense --password-stdin
 helm install tasksense oci://ghcr.io/meiksense/charts/tasksense \
-  --version 2.0.0 -n tasksense -f my-values.yaml --wait --timeout 15m
+  --version 1.1.0 -n tasksense -f my-values.yaml --wait --timeout 15m
 #    → STATUS: deployed
 
 # 6. Verify
@@ -190,12 +193,12 @@ up either kind. Full guide: [docs/16-EXTERNAL-DATABASES.md](docs/16-EXTERNAL-DAT
 | Your servers can… | Use | |
 | --- | --- | --- |
 | reach `ghcr.io` during installs | `docker login` / `helm registry login` with the token | [13 › Pulling directly](docs/13-REGISTRY-ACCESS.md#pulling-directly) |
-| reach only your Harbor / Nexus / Artifactory | `./scripts/load-images.sh --registry harbor.corp.internal/tasksense --version 2.0.0` | [13 › Mirroring](docs/13-REGISTRY-ACCESS.md#mirroring-into-your-own-registry) |
-| reach nothing | the offline bundle: `oras pull ghcr.io/meiksense/mks-tasksense-offline:2.0.0`, `verify-signature.sh`, carry in, `install.sh --offline` | [13 › Air-gapped](docs/13-REGISTRY-ACCESS.md#no-route-out-air-gapped) |
+| reach only your Harbor / Nexus / Artifactory | `./scripts/load-images.sh --registry harbor.corp.internal/tasksense --version 1.1.0` | [13 › Mirroring](docs/13-REGISTRY-ACCESS.md#mirroring-into-your-own-registry) |
+| reach nothing | the offline bundle: `oras pull ghcr.io/meiksense/mks-tasksense-offline:1.1.0`, `verify-signature.sh`, carry in, `install.sh --offline` | [13 › Air-gapped](docs/13-REGISTRY-ACCESS.md#no-route-out-air-gapped) |
 
 The registry token is read-only and per customer (username always
 `meiksense`). The offline bundle — deployment files, the TaskSense and
-`postgres:17-alpine` images (and `mongo:7`, for the upgrade import from 1.x),
+`postgres:17-alpine` images (and `mongo:7`, for the upgrade import from the previous version),
 checksums, cosign signature, SBOM and Trivy report — is private and pulled
 with the same token. The public
 [Releases](https://github.com/meiksense/mks-tasksense-deployment/releases) page
@@ -206,8 +209,8 @@ the chart (`tasksense-<version>.tgz`), `SHA256SUMS`, `SHA256SUMS.sig` and
 Verify before installing — the script fails closed without cosign:
 
 ```bash
-cosign verify --key cosign.pub ghcr.io/meiksense/mks-tasksense:2.0.0
-./scripts/verify-signature.sh tasksense-onprem-2.0.0.tar.gz
+cosign verify --key cosign.pub ghcr.io/meiksense/mks-tasksense:1.1.0
+./scripts/verify-signature.sh tasksense-onprem-1.1.0.tar.gz
 ```
 
 ---
@@ -240,7 +243,7 @@ PostgreSQL and attachments take the rest. Sizing:
 | [05-IDENTITY](docs/05-IDENTITY.md) | wiring up Active Directory, LDAP or SSO |
 | [06-SECURITY](docs/06-SECURITY.md) | **reviewing this for a security committee** |
 | [07-BACKUP-DR](docs/07-BACKUP-DR.md) | responsible for backups and recovery (RPO 24 h / RTO 1 h) |
-| [08-UPGRADE](docs/08-UPGRADE.md) | planning an upgrade — **from 1.x to 2.0**, within 2.x, or a rollback |
+| [08-UPGRADE](docs/08-UPGRADE.md) | planning an upgrade — **from the previous version (Node.js + MongoDB) to 1.1.0**, from one 1.1.0-or-later release to the next, or a rollback |
 | [09-MONITORING](docs/09-MONITORING.md) | wiring up Prometheus, alerts or a SIEM |
 | [10-TROUBLESHOOTING](docs/10-TROUBLESHOOTING.md) | debugging a broken install |
 | [11-SIZING](docs/11-SIZING.md) | working out CPU, memory and disk |
@@ -249,7 +252,7 @@ PostgreSQL and attachments take the rest. Sizing:
 | [14-LICENSING](docs/14-LICENSING.md) | asking what the licence key does |
 | [15-SCALING-AND-HA](docs/15-SCALING-AND-HA.md) | asking "can we run two?" — and what HA means here |
 | [16-EXTERNAL-DATABASES](docs/16-EXTERNAL-DATABASES.md) | connecting your own PostgreSQL |
-| [17-ENVIRONMENT](docs/17-ENVIRONMENT.md) | looking up any setting, with the recommended value and its 1.x name |
+| [17-ENVIRONMENT](docs/17-ENVIRONMENT.md) | looking up any setting, with the recommended value and its name in the previous version |
 | [18-PRE-INSTALL-CHECKLIST](docs/18-PRE-INSTALL-CHECKLIST.md) | **preparing an on-premise install**: firewall, certificates, accounts, who does what |
 
 ---
@@ -275,9 +278,9 @@ PostgreSQL and attachments take the rest. Sizing:
 ```bash
 ./scripts/preflight.sh                  # check the host and .env
 ./scripts/install.sh                    # first install
-./scripts/upgrade.sh 2.0.1              # preflight, backup, migrate, start, verify
-./scripts/upgrade.sh 2.0.0 --from-v1    # the upgrade from 1.x — read docs/08-UPGRADE.md first
-./scripts/rollback.sh                   # previous version AND its pre-upgrade data
+./scripts/upgrade.sh 1.2.0              # preflight, backup, migrate, start, verify
+./scripts/upgrade.sh 1.1.0 --from-v1    # the upgrade from the previous version (Node.js + MongoDB) — read docs/08-UPGRADE.md first
+./scripts/rollback.sh                   # the version before the last upgrade AND its pre-upgrade data
 ./scripts/backup.sh                     # database (pg_dump) + files + config (bundled or your PostgreSQL)
 ./scripts/restore.sh <archive>          # restore from a backup
 ./scripts/collect-diagnostics.sh        # bundle logs for support (secrets masked)

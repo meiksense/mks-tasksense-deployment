@@ -37,7 +37,8 @@ soft_runtime() {
 }
 
 # fresh    — no configuration here yet
-# v1       — a configuration copied from 1.x (MongoDB): it is upgraded, not
+# v1       — a configuration of the previous version (Node.js + MongoDB, told
+#            by its data store — env_is_v1): it is upgraded, not
 #            reconfigured, and nothing else here may touch it
 # stopped  — configured, but nothing is running
 # running  — containers are up (healthy or not; the panel says which)
@@ -81,7 +82,7 @@ state_line() {
       printf '%s · %sstopped%s · %s' "${version:-?}" "$C_YELLOW" "$C_OFF" "${address:-no APP_URL}"
       ;;
     v1)
-      printf '%s · %sa 1.x configuration — upgrade it to 2.0%s' "${version:-?}" "$C_YELLOW" "$C_OFF"
+      printf '%s · %sthe previous version (Node.js + MongoDB) — upgrade it%s' "${version:-?}" "$C_YELLOW" "$C_OFF"
       ;;
     *)
       printf 'not installed on this host'
@@ -124,26 +125,28 @@ EOF
   esac
 }
 
-# A configuration copied from 1.x. The wizard's questions would turn it into a
-# fresh 2.0 file and an empty database beside the old one; what it needs is the
+# A configuration of the previous version. The wizard's questions would turn it
+# into a fresh file and an empty database beside the old one; what it needs is the
 # upgrade, which converts it and brings the data across. So that is the only
 # way forward offered — and it asks before it changes anything.
 V2_VERSION="$(env_value TASKSENSE_VERSION "${EXAMPLE_FILE}")"
-UPGRADE_CMD="./scripts/upgrade.sh ${V2_VERSION:-2.0.0} --from-v1"
+UPGRADE_CMD="./scripts/upgrade.sh ${V2_VERSION:-${MIN_APP_VERSION}} --from-v1"
 
 v1_explain() {
   cat <<EOF
 
-  ${ENV_FILE} is a TaskSense $(env_value TASKSENSE_VERSION) configuration.
-  1.x runs on MongoDB; 2.0 runs on PostgreSQL. This directory does not
-  reconfigure it — the upgrade converts it and imports the data:
+  ${ENV_FILE} is a TaskSense $(env_value TASKSENSE_VERSION) configuration of the
+  previous version, which runs on MongoDB (Node.js); TaskSense ${V2_VERSION:-${MIN_APP_VERSION}} runs
+  on PostgreSQL. This directory does not reconfigure it — the upgrade converts
+  it and imports the data:
 
     ${C_BOLD}${UPGRADE_CMD}${C_OFF}
 
-  It keeps the 1.x configuration and takes a 1.x backup first, never writes
-  to MongoDB, and ./scripts/rollback.sh goes back to 1.x. Read
+  It keeps the previous version's configuration and takes its backup first,
+  never writes to MongoDB, and ./scripts/rollback.sh goes back to it. Read
   docs/08-UPGRADE.md before you start: the service desk, ITSM and ITAM are not
-  in 2.0 yet — installations that use them stay on 1.x for now.
+  in TaskSense ${MIN_APP_VERSION} yet — installations that use them stay on the previous
+  version for now.
 
 EOF
 }
@@ -152,12 +155,12 @@ v1_menu() {
   ui_banner "$(state_line)"
   v1_explain
   ui_menu "What now?" \
-    "Upgrade to ${V2_VERSION:-2.0.0}|${UPGRADE_CMD} — shows what it will do and asks first" \
+    "Upgrade to ${V2_VERSION:-${MIN_APP_VERSION}}|${UPGRADE_CMD} — shows what it will do and asks first" \
     "Check this host|requirements only — nothing is changed" \
     "Documentation|docs/08-UPGRADE.md and the rest of docs/" \
     "Quit|"
   case "${UI_CHOICE}" in
-    1) "${SCRIPT_DIR}/upgrade.sh" "${V2_VERSION:-2.0.0}" --from-v1 ;;
+    1) "${SCRIPT_DIR}/upgrade.sh" "${V2_VERSION:-${MIN_APP_VERSION}}" --from-v1 ;;
     2) "${SCRIPT_DIR}/preflight.sh" --host-only || true ;;
     3) doc_index ;;
     4) exit 0 ;;
@@ -193,7 +196,7 @@ doc_index() {
     docs/05-IDENTITY.md          Active Directory, LDAP, OIDC
     docs/06-SECURITY.md          written for a security review
     docs/07-BACKUP-DR.md         backups, and restoring one
-    docs/08-UPGRADE.md           upgrades and rollbacks — and from 1.x to 2.0
+    docs/08-UPGRADE.md           upgrades and rollbacks — and from the previous version
     docs/09-MONITORING.md        Prometheus metrics and structured logs
 
   ${C_BOLD}When something is wrong${C_OFF}

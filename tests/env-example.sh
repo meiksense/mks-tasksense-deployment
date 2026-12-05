@@ -4,7 +4,7 @@
 #
 #   tests/env-example.sh
 #
-# 1.x shipped `LOG_LEVEL=info` while the application of the day had no such
+# The previous version shipped `LOG_LEVEL=info` while the application of the day had no such
 # level, so the file we tell operators to copy produced a system that would not
 # start — and the wizard, which renders from that file, produced the same.
 # Nothing compared the two.

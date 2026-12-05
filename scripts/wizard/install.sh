@@ -49,11 +49,12 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# A configuration copied from 1.x is upgraded with its data, not answered
-# again from scratch: a fresh 2.0 beside it would be an empty database.
+# A configuration of the previous version (Node.js + MongoDB) is upgraded with
+# its data, not answered again from scratch: a fresh installation beside it
+# would be an empty database.
 if env_is_v1; then
-  die "${ENV_FILE} is a TaskSense $(env_value TASKSENSE_VERSION) configuration (MongoDB) — the wizard does not reconfigure it" \
-      "Upgrade it, with its data:  ./scripts/upgrade.sh $(env_value TASKSENSE_VERSION "${EXAMPLE_FILE}") --from-v1" \
+  die "${ENV_FILE} is a TaskSense $(env_value TASKSENSE_VERSION) configuration of the previous version (Node.js + MongoDB) — the wizard does not reconfigure it" \
+      "Upgrade it, with its data:  ./scripts/upgrade.sh $(release_version) --from-v1" \
       "Read docs/08-UPGRADE.md first."
 fi
 
@@ -415,17 +416,18 @@ if [ -f "${ENV_FILE}" ]; then
   note "a copy is kept as .env.bak"
 fi
 
-# 1.x's database on this host, and a fresh 2.0 about to start beside it: the
-# data volume is shared, but nothing of 1.x's database comes across this way —
-# and 1.x's containers have the same names, so a running 1.x is replaced. That
+# The previous version's database on this host, and a fresh installation about
+# to start beside it: the data volume is shared, but nothing of the previous
+# version's database comes across this way — and its containers have the same
+# names, so a running previous version is replaced. That
 # is the upgrade's job, and somebody who meant the upgrade should hear it now,
 # before anything below offers to remove anything, rather than after a day of
 # work in an empty installation.
 if "${RUNTIME}" volume inspect "${MONGO_VOLUME}" >/dev/null 2>&1; then
   printf '\n'
-  warn "a TaskSense 1.x database (${MONGO_VOLUME}) is on this host"
-  ui_text "This installs an EMPTY TaskSense 2.0, and replaces 1.x's containers if 1.x is running here. To bring 1.x's data along, upgrade instead: ./scripts/upgrade.sh $(env_value TASKSENSE_VERSION "${EXAMPLE_FILE}") --from-v1 with 1.x's configuration, or ./scripts/import-v1.sh into this one afterwards (docs/08-UPGRADE.md). 1.x's database is not touched either way."
-  ui_yesno "Install an empty 2.0 anyway?" n || { note "your answers are kept — re-run and choose Resume"; exit 0; }
+  warn "a database of the previous version of TaskSense (${MONGO_VOLUME}, MongoDB) is on this host"
+  ui_text "This installs an EMPTY TaskSense $(release_version), and replaces the previous version's containers if it is running here. To bring its data along, upgrade instead: ./scripts/upgrade.sh $(release_version) --from-v1 with its configuration, or ./scripts/import-v1.sh into this one afterwards (docs/08-UPGRADE.md). Its database is not touched either way."
+  ui_yesno "Install an empty TaskSense anyway?" n || { note "your answers are kept — re-run and choose Resume"; exit 0; }
 fi
 
 # Before anything is written, because the failure it prevents is a fifteen-minute
@@ -447,12 +449,12 @@ if ENV_FILE="${CANDIDATE}" postgres_volume_exists; then
   case "${UI_CHOICE}" in
     1)
       printf '\n'
-      # The data volume is also 1.x's: on a host where 1.x ran, its
-      # attachments are in it, and its MongoDB volume says so.
+      # The data volume is also the previous version's: on a host where it ran,
+      # its attachments are in it, and its MongoDB volume says so.
       KEEP_FILES=0
       "${RUNTIME}" volume inspect "${MONGO_VOLUME}" >/dev/null 2>&1 && KEEP_FILES=1
       if [ "${KEEP_FILES}" = "1" ]; then
-        ui_text "This deletes the PostgreSQL database in ${POSTGRES_VOLUME}. It cannot be undone, and no backup is taken by this step. The uploaded files (${APP_VOLUME}) are kept: 1.x ran on this host (${MONGO_VOLUME} is here), and they are its attachments too."
+        ui_text "This deletes the PostgreSQL database in ${POSTGRES_VOLUME}. It cannot be undone, and no backup is taken by this step. The uploaded files (${APP_VOLUME}) are kept: the previous version ran on this host (${MONGO_VOLUME} is here), and they are its attachments too."
       else
         ui_text "This deletes the database and the uploaded files in those volumes (${POSTGRES_VOLUME}, ${APP_VOLUME}). It cannot be undone, and no backup is taken by this step."
       fi
@@ -464,7 +466,7 @@ if ENV_FILE="${CANDIDATE}" postgres_volume_exists; then
         # at the candidate (compose/.env may not exist yet), and the containers
         # holding the volumes are then removed by their fixed names regardless —
         # a service whose profile is off is not in the project `down` sees.
-        # Never 1.x's MongoDB, its container or its volume.
+        # Never the previous version's MongoDB, its container or its volume.
         ENV_FILE="${CANDIDATE}" compose down >/dev/null 2>&1 || true
         "${RUNTIME}" rm -f "${APP_CONTAINER}" "${WORKER_CONTAINER}" "${SYNC_CONTAINER}" "${MIGRATE_CONTAINER}" \
           "${POSTGRES_CONTAINER}" "${LB_CONTAINER}" "${REDIS_CONTAINER}" >/dev/null 2>&1 || true

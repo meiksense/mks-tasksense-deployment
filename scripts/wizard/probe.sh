@@ -23,7 +23,7 @@
 # `version` reads the schema bookkeeping and changes nothing: an empty
 # database answers "schema version 0".
 #
-# What 2.0.0's image cannot check from here — the mail relay, the OIDC issuer,
+# What the image cannot check from here — the mail relay, the OIDC issuer,
 # LDAP — is tested in the application itself (Admin), once it runs.
 #
 # The cost is that this step needs the image pulled first, which is why it comes
@@ -73,7 +73,8 @@ probe_env_file() {
   } >> "${out}"
 }
 
-# An image without tasksense-migrate is not a 2.0 one. Installing it is not
+# An image without tasksense-migrate is not one of TaskSense 1.1.0 or later
+# (the previous version's image has none). Installing it is not
 # this wizard's business, but saying why the checks did not run is.
 probe_supported() {
   "${RUNTIME}" image inspect "$1" >/dev/null 2>&1 || return 1
@@ -114,7 +115,7 @@ probe_run() {
   probe_env_file "${candidate}" "${envfile}"
 
   if ! probe_supported "${image}"; then
-    warn "${image} has no tasksense-migrate — it is not a TaskSense 2.0 image, so nothing could be checked"
+    warn "${image} has no tasksense-migrate — it is not an image of TaskSense 1.1.0 or later, so nothing could be checked"
     note "the installation will go ahead; a wrong database setting will show at the first start instead"
     rm -f "${envfile}"
     return 0

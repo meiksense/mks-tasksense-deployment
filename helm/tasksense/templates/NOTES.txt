@@ -87,11 +87,11 @@ TaskSense {{ include "tasksense.appVersion" . }} — chart {{ .Chart.Version }},
 {{- /* ── warnings ── */}}
 {{- if include "tasksense.fromV1" . }}
 
-UPGRADE FROM 1.x: done before these pods started —{{ if and $v.upgrade.backupMongo $v.backup.enabled }} 1.x's mongodump
+UPGRADE FROM THE PREVIOUS VERSION: done before these pods started —{{ if and $v.upgrade.backupMongo $v.backup.enabled }} its mongodump
   (pre-v2-mongodump-*.archive.gz on the backups claim),{{ end }} the schema, and{{ if $v.upgrade.importData }} the
   import (logs: kubectl -n {{ $ns }} logs job/{{ include "tasksense.suffixedName" (dict "root" $ "suffix" "v1-import") }} --all-containers){{ else }} no import
-  (upgrade.importData=false: 2.0 starts empty){{ end }}. 1.x's MongoDB was only read.
-  Back to 1.x: helm rollback {{ .Release.Name }} <the 1.x revision> -n {{ $ns }}.
+  (upgrade.importData=false: TaskSense starts empty){{ end }}. Its MongoDB was only read.
+  Back to it: helm rollback {{ .Release.Name }} <its last revision> -n {{ $ns }}.
   Before the next upgrade, set upgrade.fromV1=false.
 {{- end }}
 {{- if include "tasksense.rollingUpdate" . }}
@@ -113,13 +113,13 @@ NOTE: strategy Recreate — an upgrade stops the API before the new pod starts,
 {{- end }}
 {{- if include "tasksense.redisConfigured" . }}
 
-NOTE: redis.* is configured. TaskSense 2.0 does not use Redis (kept for a
+NOTE: redis.* is configured. TaskSense does not use Redis (kept for a
   possible later use); nothing depends on it being reachable.
 {{- end }}
 {{- if and $v.existingSecret (not $v.appUrl) }}
 
 WARNING: appUrl is empty, so APP_URL and CORS_ALLOWED_ORIGINS must be keys of
-  the Secret {{ $v.existingSecret }} (the chart 1.0 layout). Set appUrl instead.
+  the Secret {{ $v.existingSecret }} (the previous version's chart 1.0 layout). Set appUrl instead.
 {{- end }}
 {{- if not $v.persistence.enabled }}
 
@@ -163,7 +163,7 @@ NOTE: the API reference is on (/api-docs: the endpoint list, openapi.json and
 {{- end }}
 {{- if hasKey $v.config "swaggerEnabled" }}
 
-NOTE: config.swaggerEnabled (1.x) is config.apiDocsEnabled now; it is
+NOTE: config.swaggerEnabled (the previous version's) is config.apiDocsEnabled now; it is
   {{ if kindIs "invalid" $v.config.apiDocsEnabled }}still honoured while config.apiDocsEnabled is unset{{ else }}ignored, because config.apiDocsEnabled is set{{ end }}. Rename it in your values file.
 {{- end }}
 {{- if eq (include "tasksense.str" $v.config.sessionTtlHours) "0" }}

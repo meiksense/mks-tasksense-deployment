@@ -313,8 +313,8 @@ ui_trim_secret() {
 # connection string — POSTGRES_PASSWORD, which docker-compose.yml places inside
 # the DATABASE_URL it builds. base64 emits `+`, `/` and `=`; a `/` there ends
 # the host part early — `postgres://user:aB3+xY/9zQ==@postgres:5432/db` does not
-# even parse — so the application cannot read its own database address. (1.x
-# learned this the hard way: two in three generated passwords broke its MongoDB
+# even parse — so the application cannot read its own database address. (The
+# previous version learned this the hard way: two in three generated passwords broke its MongoDB
 # URI, with an error that named neither the setting nor the fact that we chose
 # the value.)
 ui_secret() {

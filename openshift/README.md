@@ -13,7 +13,7 @@ oc create secret docker-registry ghcr -n tasksense \
 oc create secret generic tasksense-secrets -n tasksense \
   --from-env-file=tasksense-secrets.env          # DATABASE_URL, STORAGE_SECRET, …
 
-helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 2.0.0 \
+helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.1.0 \
   -n tasksense \
   -f ../helm/tasksense/values-openshift.yaml \
   -f my-values.yaml \
@@ -33,7 +33,7 @@ helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 2.0.0 
 - More than one API pod needs **ReadWriteMany** storage (ODF CephFS, NFS) or
   attachments in an object store — no Redis.
 
-Upgrading a 1.x release:
+Upgrading a release of the previous version (Node.js + MongoDB):
 [docs/08-UPGRADE.md](../docs/08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift).
 
 The full guide — steps with expected output, SCC checks, Routes with your own

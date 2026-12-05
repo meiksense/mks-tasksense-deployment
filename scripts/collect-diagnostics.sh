@@ -6,7 +6,8 @@
 #
 # Collects: versions, container status, resource usage, recent logs of every
 # service (app — every copy —, sync, worker, migrate, postgres, lb, redis, and
-# the 1.x MongoDB and import when an upgrade from 1.x left them behind), the
+# the previous version's MongoDB and import when an upgrade from it left them
+# behind), the
 # schema version (`tasksense-migrate version`), the bundled PostgreSQL's
 # version and size, the preflight report, and your configuration with every
 # secret replaced by <redacted>.
@@ -28,9 +29,9 @@ OUT="${ROOT_DIR}/tasksense-diagnostics-${STAMP}.tar.gz"
 
 step "Collecting"
 
-# A configuration copied from 1.x is reported, not refused: a stuck upgrade is
+# A configuration of the previous version is reported, not refused: a stuck upgrade is
 # exactly when this runs.
-DB_DESC="$(if env_is_v1; then echo "1.x configuration (MongoDB) — not converted yet"
+DB_DESC="$(if env_is_v1; then echo "the previous version's configuration (MongoDB) — not converted yet"
   elif bundled_postgres_enabled; then echo "bundled PostgreSQL ($(postgres_image))"
   else uri_redacted "$(env_value DATABASE_URL)"; fi)"
 
@@ -44,8 +45,8 @@ DB_DESC="$(if env_is_v1; then echo "1.x configuration (MongoDB) — not converte
   echo "profiles:  $(env_profiles 2>/dev/null)"
   echo "database:  ${DB_DESC}"
   echo "roles:     WORKER_ROLE=$(env_value WORKER_ROLE) JIRA_SYNC_RUNNER=$(env_value JIRA_SYNC_RUNNER)"
-  echo "redis:     $(if external_redis; then echo "configured (not used by 2.0)"; elif replicas_enabled && bundled_redis_enabled; then echo "bundled (not used by 2.0)"; else echo none; fi)"
-  echo "upgrade:   $(recorded_previous_version 2>/dev/null | head -n1)$( [ -f "${STATE_FILE}" ] && grep -q '^from-v1=' "${STATE_FILE}" && echo " (from 1.x)")"
+  echo "redis:     $(if external_redis; then echo "configured (not used by TaskSense)"; elif replicas_enabled && bundled_redis_enabled; then echo "bundled (not used by TaskSense)"; else echo none; fi)"
+  echo "upgrade:   $(recorded_previous_version 2>/dev/null | head -n1)$( [ -f "${STATE_FILE}" ] && grep -q '^from-v1=' "${STATE_FILE}" && echo " (from the previous version)")"
   echo
   echo "== running version =="
   running_version || echo "(unreachable)"

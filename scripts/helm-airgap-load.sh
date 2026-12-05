@@ -15,7 +15,7 @@
 #
 # Retag rule — the same one the chart applies with global.imageRegistry, so the
 # two always agree:
-#   ghcr.io/meiksense/mks-tasksense:2.0.0  ->  <registry>/meiksense/mks-tasksense:2.0.0  (source host replaced)
+#   ghcr.io/meiksense/mks-tasksense:1.1.0  ->  <registry>/meiksense/mks-tasksense:1.1.0  (source host replaced)
 #   postgres:17-alpine                     ->  <registry>/library/postgres:17-alpine     (Docker Hub official image)
 #   mongo:7                                ->  <registry>/library/mongo:7                (bundles built --with-v1-tools)
 #
@@ -149,7 +149,7 @@ EOF
 if [ "$(awk '$1 == "v1UpgradeTools:" { print $2; exit }' manifest.yaml)" = "true" ]; then
   cat <<EOF
 
-  Upgrading a 1.x release in place instead: \`helm upgrade\` with the same
+  Upgrading a release of the previous version in place instead: \`helm upgrade\` with the same
   --set global.imageRegistry and --set upgrade.fromV1=true — docs/08-UPGRADE.md.
 EOF
 fi

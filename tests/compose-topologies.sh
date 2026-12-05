@@ -39,7 +39,7 @@ render_replicas() {
   TASKSENSE_ENV_FILE="$1" docker compose -f "${COMPOSE_FILE_PATH}" -f "${ROOT}/compose/docker-compose.replicas.yml" \
     --env-file "$1" config --format json 2>"${WORK}/err"
 }
-# The upgrade from 1.x: its two profiles switched on, as lib-v1.sh does.
+# The upgrade from the previous version: its two profiles switched on, as lib-v1.sh does.
 render_v1() {
   TASKSENSE_ENV_FILE="$1" docker compose -f "${COMPOSE_FILE_PATH}" --env-file "$1" \
     --profile v1-mongo --profile v1-import config --format json 2>"${WORK}/err"
@@ -76,7 +76,7 @@ done
 check "bundled: postgres, migrate, app, sync"      "app migrate postgres sync"   "$(q "${WORK}/bundled.json" 'sorted(s)')"
 check "external: no database container at all"     "app migrate sync"            "$(q "${WORK}/external.json" 'sorted(s)')"
 check "worker: plus the import worker"             "app migrate postgres worker" "$(q "${WORK}/worker.json" 'sorted(s)')"
-check "1.x's MongoDB and the import are never part of an ordinary run" "False False" \
+check "the previous version's MongoDB and the import are never part of an ordinary run" "False False" \
   "$(q "${WORK}/bundled.json" '["mongo" in s, "mongo-import" in s]')"
 
 # ── the database the application is given ────────────────────────────────────
@@ -128,7 +128,7 @@ check "app: memory limit applied" "2147483648" "$(q "${WORK}/bundled.json" 's["a
 check "app: logs rotate" "50m 5" "$(q "${WORK}/bundled.json" '[s["app"]["logging"]["options"]["max-size"], s["app"]["logging"]["options"]["max-file"]]')"
 check "app: the CA directory is mounted read-only at /certs" "/certs True" \
   "$(q "${WORK}/bundled.json" '[[v["target"], v.get("read_only")] for v in s["app"]["volumes"] if v["target"]=="/certs"][0]')"
-check "app: the data volume at /app/data is 1.x's volume, by name" "tasksense-app-data" \
+check "app: the data volume at /app/data is the previous version's volume, by name" "tasksense-app-data" \
   "$(q "${WORK}/bundled.json" '[c["volumes"][v["source"]]["name"] for v in s["app"]["volumes"] if v["target"]=="/app/data"][0]')"
 
 # ── sync and import workers ──────────────────────────────────────────────────
@@ -164,14 +164,14 @@ check "mirror: app, migrate and postgres all come from it" \
   "harbor.acme.invalid/tasksense/mks-tasksense:$(example_version) harbor.acme.invalid/tasksense/mks-tasksense:$(example_version) harbor.acme.invalid/tasksense/postgres:17.6-alpine" \
   "$(q "${WORK}/mirror.json" '[s["app"]["image"], s["migrate"]["image"], s["postgres"]["image"]]')"
 
-# ── the upgrade from 1.x: the 1.x MongoDB, read for the import ───────────────
+# ── the upgrade from the previous version: its MongoDB, read for the import ──
 fixture_env "${WORK}/v1.env" "MONGO_USER=tasksense" "MONGO_PASSWORD=0123456789abcdef"
 render_v1 "${WORK}/v1.env" > "${WORK}/v1.json"
 check "v1: compose accepts the upgrade profiles" "0" "$?"
-check "v1: the 1.x MongoDB on 1.x's volume" "tasksense-mongo-data" \
+check "v1: the previous version's MongoDB on its volume" "tasksense-mongo-data" \
   "$(q "${WORK}/v1.json" '[c["volumes"][v["source"]]["name"] for v in s["mongo"]["volumes"]][0]')"
 check "v1: never restarted on its own" "no" "$(q "${WORK}/v1.json" 's["mongo"]["restart"]')"
-check "v1: the import reads the bundled 1.x MongoDB by default" "mongodb://tasksense:0123456789abcdef@mongo:27017/?authSource=admin" \
+check "v1: the import reads the previous version's bundled MongoDB by default" "mongodb://tasksense:0123456789abcdef@mongo:27017/?authSource=admin" \
   "$(q "${WORK}/v1.json" 'env("mongo-import","MONGODB_URI")')"
 check "v1: and writes into the same PostgreSQL as the app" "$(q "${WORK}/bundled.json" 'env("app","DATABASE_URL")')" \
   "$(q "${WORK}/v1.json" 'env("mongo-import","DATABASE_URL")')"
@@ -211,7 +211,7 @@ check "lb: its configuration, read-only" "/etc/caddy/Caddyfile True" \
 check "lb: read-only root, every capability dropped but the one its binary carries" "True ALL NET_BIND_SERVICE" \
   "$(q "${WORK}/replicas.json" '[s["lb"]["read_only"], s["lb"]["cap_drop"][0], s["lb"]["cap_add"][0]]')"
 
-# Kept from 1.x, unused by 2.0: the bundled Redis still renders as it did.
+# Kept from the previous version, unused: the bundled Redis still renders as it did.
 check "bundled-redis (kept, unused): still a pinned image, no port, no volume" "redis:7-alpine None None" \
   "$(q "${WORK}/replicas-redis.json" '[s["redis"]["image"], s["redis"].get("ports"), s["redis"].get("volumes")]')"
 lacks "bundled-redis: the password is on no command line" "${RPW}" \

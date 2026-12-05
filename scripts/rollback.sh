@@ -4,14 +4,17 @@
 #
 #   ./scripts/rollback.sh                 previous version + the backup upgrade.sh took before it
 #   ./scripts/rollback.sh --app-only      previous version only; the database stays as it is
-#   ./scripts/rollback.sh 2.0.0 --app-only
+#   ./scripts/rollback.sh 1.1.0 --app-only
 #   ./scripts/rollback.sh --yes           no questions
 #
-# After an upgrade from 1.x (upgrade.sh --from-v1) it goes back to 1.x: 2.0
-# is stopped and its containers removed (its volumes are kept), the 1.x
-# configuration is put back, and you start 1.x from the 1.x deployment files.
-# 1.x's MongoDB was never written to, so 1.x comes back with its data as it
-# was at the upgrade; what users did in 2.0 since is not in it.
+# After an upgrade from the previous version (Node.js + MongoDB; upgrade.sh
+# --from-v1) it goes back to that version — with no version named, or the one
+# the upgrade recorded (its 1.1.x, although that number may be higher than the
+# installed one): TaskSense is stopped and its containers removed (its volumes
+# are kept), the previous version's configuration is put back, and you start it
+# from its own deployment files. Its MongoDB was never written to, so it comes
+# back with its data as it was at the upgrade; what users did since is not in
+# it. A version below 1.1.0 is always the previous version's.
 #
 # By default this restores the backup upgrade.sh recorded just before the
 # upgrade, because the newer version's migrations may have changed the
@@ -33,7 +36,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --app-only) APP_ONLY=1; shift ;;
     --yes|-y)   ASSUME_YES=1; shift ;;
-    -h|--help)  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)         die "unknown option: $1" "Run with --help." ;;
     *)          [ -z "${TARGET}" ] || die "one version at a time"; TARGET="${1#v}"; shift ;;
   esac
@@ -42,38 +45,42 @@ done
 detect_runtime
 require_env_file
 
-# ── Back to 1.x ──────────────────────────────────────────────────────────────
+# ── Back to the previous version ─────────────────────────────────────────────
+# Recorded by upgrade.sh --from-v1. The number cannot say which line a version
+# belongs to (both are 1.1.x), so the record decides: no version named, the
+# version it recorded, or one below 1.1.0 — which only the previous version had.
 V1_ENV_COPY="$( [ -f "${STATE_FILE}" ] && sed -n 's/^from-v1=//p' "${STATE_FILE}" | tail -n1 || true)"
-if [ -n "${V1_ENV_COPY}" ] && { [ -z "${TARGET}" ] || [ "${TARGET%%.*}" = "1" ]; }; then
-  [ "${APP_ONLY}" = "0" ] || die "--app-only does not apply to going back to 1.x: 1.x runs on its own, untouched MongoDB"
-  [ -f "${V1_ENV_COPY}" ] || die "the 1.x configuration recorded by the upgrade is gone: ${V1_ENV_COPY}" \
-    "Put 1.x's .env back by hand (it is also inside $(recorded_pre_upgrade_backup), as ./env), then start 1.x from its deployment files."
+if [ -n "${V1_ENV_COPY}" ] && { [ -z "${TARGET}" ] || [ "${TARGET}" = "$(recorded_previous_version)" ] \
+     || ! version_ge "${TARGET%%-*}" "${MIN_APP_VERSION}"; }; then
+  [ "${APP_ONLY}" = "0" ] || die "--app-only does not apply to going back to the previous version: it runs on its own, untouched MongoDB"
+  [ -f "${V1_ENV_COPY}" ] || die "the previous version's configuration recorded by the upgrade is gone: ${V1_ENV_COPY}" \
+    "Put its .env back by hand (it is also inside $(recorded_pre_upgrade_backup), as ./env), then start it from its own deployment files."
   V1_VERSION="$(recorded_previous_version)"
-  step "Roll back $(env_value TASKSENSE_VERSION) → ${V1_VERSION} (PostgreSQL → the 1.x MongoDB)"
+  step "Roll back $(env_value TASKSENSE_VERSION) → ${V1_VERSION} (PostgreSQL → the previous version's MongoDB)"
   cat <<EOF
-  1.x configuration   ${V1_ENV_COPY}  → ${ENV_FILE}
-  1.x database        untouched since the upgrade (backup: $(recorded_pre_upgrade_backup))
-  2.0 data            kept in the ${POSTGRES_VOLUME} volume (or your PostgreSQL) — not removed
+  previous configuration  ${V1_ENV_COPY}  → ${ENV_FILE}
+  previous database       untouched since the upgrade (backup: $(recorded_pre_upgrade_backup))
+  data since the upgrade  kept in the ${POSTGRES_VOLUME} volume (or your PostgreSQL) — not removed
 EOF
-  warn "everything users did in 2.0 since the upgrade is NOT in 1.x"
-  confirm "Stop 2.0 and put the 1.x configuration back?" || { info "cancelled — nothing was changed"; exit 0; }
+  warn "everything users did since the upgrade is NOT in the previous version"
+  confirm "Stop TaskSense $(env_value TASKSENSE_VERSION) and put the previous version's configuration back?" || { info "cancelled — nothing was changed"; exit 0; }
   ( umask 077; cp "${ENV_FILE}" "${BACKUPS_DIR}/env-v2-before-rollback-$(date -u +%Y%m%d-%H%M%SZ)" )
-  # Removed, not just stopped: 1.x's compose file uses the same container
+  # Removed, not just stopped: the previous version's compose file uses the same container
   # names, and creates its own. Volumes stay.
   compose --profile bundled-postgres --profile jira-sync --profile import-worker --profile replicas \
-    --profile bundled-redis --profile v1-mongo --profile v1-import down --remove-orphans || die "could not stop 2.0" "${COMPOSE[*]} ps"
-  ok "2.0 stopped, containers removed, volumes kept"
+    --profile bundled-redis --profile v1-mongo --profile v1-import down --remove-orphans || die "could not stop TaskSense" "${COMPOSE[*]} ps"
+  ok "TaskSense stopped, containers removed, volumes kept"
   cp "${V1_ENV_COPY}" "${ENV_FILE}"; chmod 600 "${ENV_FILE}"
   rm -f "${STATE_FILE}"
-  ok "1.x configuration restored in ${ENV_FILE}"
+  ok "the previous version's configuration restored in ${ENV_FILE}"
   step "Now start ${V1_VERSION} from its deployment files"
   cat <<EOF
 
-    cd <your 1.x deployment directory>          # tasksense-deployment
-    ./scripts/install.sh                        # its .env is 1.x's; or TASKSENSE_ENV_FILE=${ENV_FILE}
+    cd <the previous version's deployment directory>   # tasksense-deployment
+    ./scripts/install.sh                        # its .env is the previous version's; or TASKSENSE_ENV_FILE=${ENV_FILE}
 
-  1.x finds its MongoDB volume (${MONGO_VOLUME}) and data volume (${APP_VOLUME}) as it left them.
-  To return to 2.0 later: ./scripts/upgrade.sh 2.0.0 --from-v1 here again (the import
+  It finds its MongoDB volume (${MONGO_VOLUME}) and data volume (${APP_VOLUME}) as it left them.
+  To upgrade again later: ./scripts/upgrade.sh $(release_version) --from-v1 here (the import
   upserts into the kept PostgreSQL; remove ${POSTGRES_VOLUME} first for a clean start).
 
 EOF
@@ -93,8 +100,8 @@ semver_valid "${TARGET}" || die "${TARGET} is not a release number"
 [ "${TARGET}" != "${CURRENT}" ] || die "${CURRENT} is already the configured version"
 [ "$(version_cmp "${TARGET}" "${CURRENT}")" = "-1" ] || die "${TARGET} is newer than ${CURRENT} — that is an upgrade:" \
   "  ./scripts/upgrade.sh ${TARGET}"
-[ "${TARGET%%.*}" != "1" ] || die "${TARGET} is a 1.x release: it runs on MongoDB, from the 1.x deployment files" \
-  "No upgrade from 1.x is recorded here (${STATE_FILE}). Start 1.x from its own directory with its own .env."
+version_ge "${TARGET%%-*}" "${MIN_APP_VERSION}" || die "${TARGET} is a release of the previous version: it runs on MongoDB, from its own deployment files" \
+  "No upgrade from it is recorded here (${STATE_FILE}). Start it from its own directory with its own .env."
 
 BACKUP=""
 if [ "${APP_ONLY}" = "0" ]; then

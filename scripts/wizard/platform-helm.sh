@@ -18,10 +18,11 @@
 # review is what is different about your cluster rather than a copy of
 # values.yaml. The chart's defaults are already the recommended ones (12h
 # sessions, no public API reference, no task execution); the questions below
-# are the ones with no right default. The keys are chart 2.0's
-# (helm/tasksense/values.yaml): databaseUrl, not 1.x's mongodbUri.
+# are the ones with no right default. The keys are this chart's
+# (helm/tasksense/values.yaml): databaseUrl, not the previous version's
+# mongodbUri.
 #
-# Upgrading a 1.x release is not this: it keeps the release and its values,
+# Upgrading a release of the previous version is not this: it keeps the release and its values,
 # with upgrade.fromV1 — docs/08-UPGRADE.md.
 
 # shellcheck source=../lib.sh
@@ -99,7 +100,7 @@ else
   ui_banner "Kubernetes"
   ui_text "The Helm chart. Read docs/02-INSTALL-KUBERNETES.md alongside this — it covers what the chart does not ask about: storage classes, network policy, backups and restore."
 fi
-ui_hint "TaskSense 2.0 keeps all of its state in PostgreSQL, so the API runs as one pod or several (up to 20) with no Redis — several need ReadWriteMany storage for the files. Availability comes from those pods and from your PostgreSQL's own high availability."
+ui_hint "TaskSense keeps all of its state in PostgreSQL, so the API runs as one pod or several (up to 20) with no Redis — several need ReadWriteMany storage for the files. Availability comes from those pods and from your PostgreSQL's own high availability."
 
 # ── 1. required ──────────────────────────────────────────────────────────────
 

@@ -3,7 +3,7 @@
 # The import worker: the same image, `tasksense-worker` with WORKER_ROLE=worker.
 # It runs imports and nothing user-facing; its one port answers /live and
 # /ready for the probes (no Service). The API runs with WORKER_ROLE=api while
-# this exists. (The Jira site-backup import follows in a later 2.x release;
+# this exists. (The Jira site-backup import follows in a later release;
 # until then this process idles.)
 apiVersion: apps/v1
 kind: Deployment
@@ -11,7 +11,7 @@ metadata:
   name: {{ include "tasksense.suffixedName" (dict "root" $ "suffix" "worker") }}
   labels: {{- include "tasksense.labels" (dict "root" $ "component" "worker") | nindent 4 }}
 spec:
-  # Exactly one, as in 1.x.
+  # Exactly one, as in the previous version.
   replicas: 1
   revisionHistoryLimit: 5
   selector:

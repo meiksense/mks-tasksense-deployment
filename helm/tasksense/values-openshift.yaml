@@ -1,6 +1,6 @@
 # OpenShift overlay. Put it BEFORE your own values file, so yours wins:
 #
-#   helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 2.0.0 \
+#   helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.1.0 \
 #     -n tasksense -f values-openshift.yaml -f my-values.yaml --wait --timeout 2h
 #
 # The image already runs under the `restricted-v2` SCC unmodified — its files

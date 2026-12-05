@@ -1,6 +1,6 @@
 # TaskSense alerting rules — for Docker Compose and for Kubernetes.
-# TaskSense 2.0.0 and later (PostgreSQL). The 1.x rules (MongoDB, Redis,
-# event-loop metrics) do not apply to 2.0.
+# TaskSense 1.1.0 and later (PostgreSQL). The previous version's rules
+# (MongoDB, Redis, event-loop metrics) do not apply.
 #
 # Kubernetes, with the Prometheus Operator:
 #   kubectl apply -n <monitoring-namespace> -f examples/prometheus-alerts.yaml

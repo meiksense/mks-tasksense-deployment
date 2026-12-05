@@ -1,4 +1,4 @@
-# TaskSense 2.0 — on-premise stack (Docker Compose ≥ 2.20, or Podman with the
+# TaskSense — on-premise stack (Docker Compose ≥ 2.20, or Podman with the
 # docker-compose provider).
 #
 #   cp .env.example .env && chmod 600 .env && $EDITOR .env
@@ -29,14 +29,15 @@
 #   worker    (profile import-worker)  imports, nothing user-facing
 #             (WORKER_ROLE=worker).
 #
-# Only for the upgrade from 1.x (scripts/upgrade.sh --from-v1, import-v1.sh):
+# Only for the upgrade from the previous version (Node.js + MongoDB;
+# scripts/upgrade.sh --from-v1, import-v1.sh):
 #
-#   mongo         (profile v1-mongo)  the 1.x bundled MongoDB on its own volume,
+#   mongo         (profile v1-mongo)  its bundled MongoDB on its own volume,
 #                 started read for the import and stopped again. Nothing writes
-#                 to it: rolling back to 1.x finds it exactly as 1.x left it.
+#                 to it: rolling back finds it exactly as that version left it.
 #   mongo-import  (profile v1-import)  one-shot `tasksense-mongo-import`.
 #
-# 2.0 keeps no state in a process: sessions, sign-in tickets, rate-limit
+# TaskSense keeps no state in a process: sessions, sign-in tickets, rate-limit
 # counters, live-update fan-out (LISTEN/NOTIFY) and the background queue (an
 # outbox) are in PostgreSQL. Several API processes are the replicas profile —
 # no Redis needed. See docs/15-SCALING-AND-HA.md.
@@ -67,7 +68,7 @@ x-tasksense: &tasksense
   logging: *logging
   volumes:
     # Uploads, the nightly in-app archives and the staging directory for large
-    # uploads (TMPDIR below). The same volume 1.x used (it was mounted at
+    # uploads (TMPDIR below). The same volume the previous version used (it was mounted at
     # /app/api/data there): an upgrade keeps every attachment.
     - app-data:/app/data
     # Your internal CA, for PostgreSQL TLS, SMTP, OIDC and an LLM gateway.
@@ -99,10 +100,10 @@ x-tasksense: &tasksense
 # data volume.
 #
 # SSL_CERT_DIR: every certificate under /certs (compose/certs) is trusted in
-# addition to the system roots — what NODE_EXTRA_CA_CERTS did in 1.x.
+# addition to the system roots — what NODE_EXTRA_CA_CERTS did in the previous version.
 #
-# GOMEMLIMIT: the Go runtime's soft memory limit, from APP_HEAP_MB (the 1.x
-# name). Keep it at about 80% of APP_MEMORY_LIMIT.
+# GOMEMLIMIT: the Go runtime's soft memory limit, from APP_HEAP_MB (the previous
+# version's name). Keep it at about 80% of APP_MEMORY_LIMIT.
 x-stack-env: &stack-env
   DEPLOYMENT_MODE: onprem
   APP_ENV: production
@@ -306,9 +307,8 @@ services:
           cpus: "${WORKER_CPU_LIMIT:-2}"
           memory: ${WORKER_MEMORY_LIMIT:-4g}
 
-  # ── The upgrade from 1.x only ─────────────────────────────────────────────
-  # The 1.x bundled MongoDB, exactly as 1.x defined it, on the volume 1.x
-  # wrote: scripts/upgrade.sh --from-v1 and scripts/import-v1.sh start it for
+  # ── The upgrade from the previous version only ────────────────────────────
+  # Its bundled MongoDB, exactly as it defined it, on the volume it wrote: scripts/upgrade.sh --from-v1 and scripts/import-v1.sh start it for
   # the import and stop it afterwards. Never in COMPOSE_PROFILES.
   mongo:
     image: ${MONGO_IMAGE:-mongo}:${MONGO_VERSION:-7}
@@ -318,7 +318,7 @@ services:
     command: ["--auth", "--bind_ip_all", "--wiredTigerCacheSizeGB", "${MONGO_CACHE_GB:-1}"]
     environment:
       # Read by MongoDB only when it creates an EMPTY volume — never here, where
-      # the volume is 1.x's. They are what the import signs in with.
+      # the volume is the previous version's. They are what the import signs in with.
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-}
     volumes:
@@ -340,8 +340,9 @@ services:
     logging: *logging
 
   # `docker compose run --rm mongo-import preflight|load|reconcile …` — the
-  # scripts pass the flags. It reads MONGODB_URI (yours, or the bundled 1.x
-  # MongoDB's) and MONGODB_DB, and STORAGE_SECRET, which must be 1.x's. Its
+  # scripts pass the flags. It reads MONGODB_URI (yours, or the previous
+  # version's bundled MongoDB's) and MONGODB_DB, and STORAGE_SECRET, which must
+  # be the previous version's. Its
   # target is --pg-url, which the scripts pass without the password (that
   # travels as PGPASSWORD); without the flag it is DATABASE_URL below.
   mongo-import:
@@ -374,7 +375,7 @@ volumes:
     name: tasksense-app-data
   postgres-data:
     name: tasksense-postgres-data
-  # 1.x's database. 2.0 never writes to it; kept for the import and for a
-  # rollback to 1.x.
+  # The previous version's database. TaskSense never writes to it; kept for the
+  # import and for a rollback to that version.
   mongo-data:
     name: tasksense-mongo-data

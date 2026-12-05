@@ -2,32 +2,37 @@
 
 Two different things are called an upgrade here.
 
-**Within 2.x** — a new image over the same PostgreSQL database:
+**From one release of TaskSense 1.1.0 or later to the next** — a new image
+over the same PostgreSQL database:
 
 ```bash
 git pull                       # 1. the deployment files first — always
-./scripts/upgrade.sh 2.0.1     # 2. backup, migrate, start, verify
+./scripts/upgrade.sh 1.2.0     # 2. backup, migrate, start, verify
 ```
 
-**From 1.x to 2.0** — a new application on a new database. TaskSense 2.0 runs
-on PostgreSQL instead of MongoDB, so the upgrade moves your data across with
-an importer, and you choose one of three ways to do it. Read
-[Upgrading from 1.x to 2.0](#upgrading-from-1x-to-20) in full before you
-plan it.
+**From the previous version (Node.js + MongoDB) to TaskSense 1.1.0** — a new
+application on a new database. TaskSense 1.1.0 runs on PostgreSQL instead of
+MongoDB, so the upgrade moves your data across with an importer, and you
+choose one of three ways to do it. Both lines number their releases 1.1.x:
+going from the previous version's 1.1.6 to TaskSense 1.1.0 is this upgrade,
+although the number is lower. Read
+[Upgrading from the previous version](#upgrading-from-the-previous-version) in
+full before you plan it.
 
 **Two facts everything below follows from:**
 
 - **Migrations only go forward.** A release can change the shape of the data;
   going back is not a "down" migration. Putting the older image back does not
   put the older data back.
-- **So a real rollback is a restore.** Within 2.x it is the previous version
-  *plus* the backup taken just before the upgrade: `upgrade.sh` takes that
-  backup, records it, and `rollback.sh` restores it. From 2.0 back to 1.x it
-  is the 1.x installation and its MongoDB, which the upgrade never changes.
+- **So a real rollback is a restore.** From 1.1.0 on it is the version you
+  upgraded from *plus* the backup taken just before the upgrade: `upgrade.sh`
+  takes that backup, records it, and `rollback.sh` restores it. From TaskSense
+  1.1.0 back to the previous version (Node.js + MongoDB) it is that
+  installation and its MongoDB, which the upgrade never changes.
 
 ---
 
-## Upgrading within 2.x
+## Upgrading from one release to the next
 
 On Docker Compose expect a short outage: every API process of the old version
 stops before the new one starts. Typically a minute or two, plus migration
@@ -65,7 +70,7 @@ a safe default; read its entry in [17-ENVIRONMENT](17-ENVIRONMENT.md) and decide
 
 ```bash
 cd /opt/mks-tasksense-deployment
-git pull                         # or: git fetch --tags && git checkout v2.0.1
+git pull                         # or: git fetch --tags && git checkout v1.2.0
 ```
 
 Releases change these files too — the compose stack, the scripts, the
@@ -75,7 +80,7 @@ scripts.
 #### 2. Run the upgrade
 
 ```bash
-./scripts/upgrade.sh 2.0.1
+./scripts/upgrade.sh 1.2.0
 ```
 
 What it does, in order:
@@ -93,9 +98,9 @@ What it does, in order:
    (`backups/tasksense-pre-upgrade-<timestamp>.tar.gz`: a `pg_dump` of the
    database, bundled or your own, the data volume and the configuration).
    Nothing writes after it is taken, so it is exact. If the backup fails, the
-   previous version is started again and nothing has changed.
-5. **Records the rollback point** in `.previous-version`: the previous version
-   and which backup belongs to it.
+   installed version is started again and nothing has changed.
+5. **Records the rollback point** in `.previous-version`: the version it
+   upgrades from and which backup belongs to it.
 6. **Switches `TASKSENSE_VERSION`** and runs the new version's **migrations**
    (the one-shot `migrate` service, `tasksense-migrate up`).
 7. **Starts the new version** and waits for its health check.
@@ -108,7 +113,7 @@ curl -s http://127.0.0.1:3000/api/v1/version
 curl -s http://127.0.0.1:3000/api/v1/health
 ```
 
-Expected: `{"version":"2.0.1","commit":"…","builtAt":"…","service":"tasksense-api"}`,
+Expected: `{"version":"1.2.0","commit":"…","builtAt":"…","service":"tasksense-api"}`,
 and `"status":"ok"`, `"database":"up"`, `"schema":{"state":"ok","version":…}`.
 
 Sign in, open a board, open a document, download an attachment. Watch the log
@@ -145,7 +150,8 @@ CONCURRENTLY`, while the old version is still serving:
   `tasksense-migrate up` drops such a leftover itself as well, so a migration
   never keeps an index that was not finished.
 - **A fresh database has nothing to pre-build**: every new install, and the
-  upgrade from 1.x, whose PostgreSQL database is new.
+  upgrade from the previous version (Node.js + MongoDB), whose PostgreSQL
+  database is new.
 
 What to plan for, as an example — a database of 2 million tasks and 10
 million comments, and a release that adds four search indexes over the task
@@ -164,23 +170,24 @@ anything (the old version keeps running):
 
 ```bash
 cd compose
-TASKSENSE_VERSION=2.1.0 docker compose --env-file .env run --rm -T migrate \
+TASKSENSE_VERSION=1.2.0 docker compose --env-file .env run --rm -T migrate \
   tasksense-migrate prebuild -dry-run
 ```
 
 `--no-prebuild` skips the step: the migrations then build the indexes
 themselves, while the application is stopped. The pre-upgrade backup is taken
 after the pre-build, so it contains the new indexes; restoring it — a rollback
-— rebuilds them with the rest, and the previous version ignores them.
+— rebuilds them with the rest, and the older version ignores them.
 
 #### Which versions you can go to
 
 | From → to | |
 | --- | --- |
-| Patch (`2.0.0 → 2.0.1`) | Directly. |
-| Minor, skipping some (`2.0.1 → 2.3.0`) | Directly. Every migration in between runs, in order, in the `migrate` step. Read every release note in between. |
-| 1.x → 2.x | Only with `--from-v1` — [Upgrading from 1.x to 2.0](#upgrading-from-1x-to-20). Refused without it. |
+| Patch (`1.1.0 → 1.1.1`) | Directly. |
+| Minor, skipping some (`1.1.1 → 1.4.0`) | Directly. Every migration in between runs, in order, in the `migrate` step. Read every release note in between. |
+| The previous version (Node.js + MongoDB) → TaskSense 1.1.0 and later | Only with `--from-v1` — [Upgrading from the previous version](#upgrading-from-the-previous-version). Refused without it. Starts from the previous version's 1.1.x (best its last release, 1.1.6); `1.1.6 → 1.1.0` is allowed although the number is lower. |
 | Older than what is installed | **Refused.** Use `rollback.sh` — going down is a restore, not an upgrade. |
+| Below 1.1.0 | **Refused** by `preflight.sh`: "older than these deployment files support (1.1.0+, PostgreSQL)". Releases below 1.1.0 are the previous version's and run from its own deployment files. |
 
 #### If it fails
 
@@ -189,9 +196,9 @@ is true:
 
 | What failed | State afterwards | What it does |
 | --- | --- | --- |
-| The pre-build of the new indexes | Nothing was stopped: the previous version is still serving. The indexes it finished stay (the previous version ignores them) | Stops the upgrade. Fix the cause — usually free disk on the database — and re-run; or `--no-prebuild`. |
-| Before the migration (preflight, backup, pulling the image) | The database is untouched | Starts the previous version again. Fix the cause and re-run. |
-| The migration, or the new version's start, **after** migrations ran | The database has the new shape; the old version cannot be trusted on it | **Restores the pre-upgrade backup and the previous version.** Because the application was stopped before the backup, this loses nothing. |
+| The pre-build of the new indexes | Nothing was stopped: the installed version is still serving. The indexes it finished stay (the installed version ignores them) | Stops the upgrade. Fix the cause — usually free disk on the database — and re-run; or `--no-prebuild`. |
+| Before the migration (preflight, backup, pulling the image) | The database is untouched | Starts the installed version again. Fix the cause and re-run. |
+| The migration, or the new version's start, **after** migrations ran | The database has the new shape; the old version cannot be trusted on it | **Restores the pre-upgrade backup and the version it upgraded from.** Because the application was stopped before the backup, this loses nothing. |
 
 A migration that fails half-way leaves the schema marked **dirty**:
 `GET /api/v1/health` answers `503`, and `tasksense-migrate version` prints
@@ -217,8 +224,10 @@ Goes back to the version in `.previous-version` **and restores the backup
 `upgrade.sh` took just before upgrading** (it shows which, and asks; `--yes`
 for automation). It takes a safety backup of the current state first, so the
 rollback itself is recoverable. The result is the installation exactly as it
-was before the upgrade. `./scripts/rollback.sh 2.0.0` names the version
-explicitly; it refuses a version newer than the installed one.
+was before the upgrade. `./scripts/rollback.sh 1.1.0` names the version
+explicitly; it refuses a version newer than the installed one, and one below
+1.1.0 (that is the previous version, Node.js + MongoDB, which runs from its own
+deployment files).
 
 > **Everything written after the upgrade is lost by a rollback** — tasks,
 > comments, uploads made on the new version. That is what "restore the
@@ -229,8 +238,9 @@ Putting only the older image back over a migrated database is not a
 rollback: the older version's `migrate` step does not know the newer schema
 version and stops. Restore the backup.
 
-After a 1.x → 2.0 upgrade, `rollback.sh` goes back to **1.x** instead —
-[Rolling back to 1.x](#rolling-back-to-1x).
+After the upgrade from the previous version (Node.js + MongoDB), `rollback.sh`
+goes back to **the previous version** instead —
+[Rolling back to the previous version](#rolling-back-to-the-previous-version).
 
 ---
 
@@ -241,8 +251,8 @@ first install ([13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md#no-route-out-air-gappe
 
 ```bash
 echo '<TOKEN>' | oras login ghcr.io -u meiksense --password-stdin
-oras pull ghcr.io/meiksense/mks-tasksense-offline:2.0.1
-./scripts/verify-signature.sh tasksense-onprem-2.0.1.tar.gz
+oras pull ghcr.io/meiksense/mks-tasksense-offline:1.2.0
+./scripts/verify-signature.sh tasksense-onprem-1.2.0.tar.gz
 ```
 
 Carry it in. On the server, unpack it **over** the existing installation
@@ -252,8 +262,8 @@ and keeps what is yours (`compose/.env`, `compose/certs/`, `backups/`,
 
 ```bash
 cd /opt/mks-tasksense-deployment
-tar xzf /path/to/tasksense-onprem-2.0.1.tar.gz --strip-components=1
-./scripts/upgrade.sh 2.0.1 --offline
+tar xzf /path/to/tasksense-onprem-1.2.0.tar.gz --strip-components=1
+./scripts/upgrade.sh 1.2.0 --offline
 ```
 
 The bundle's single top-level directory is `tasksense-onprem-<version>/`, which
@@ -269,7 +279,7 @@ and upgrade normally.
 
 ```bash
 helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense \
-  --version 2.0.1 -n tasksense -f my-values.yaml
+  --version 1.2.0 -n tasksense -f my-values.yaml
 ```
 
 The chart version is the application version. What happens:
@@ -305,7 +315,7 @@ the next `helm upgrade` carries on with the indexes not built yet.
 holds writes to those tables while it builds them — and is also the setting
 for an image older than the pre-build step.
 
-> The hook Jobs run while the **previous** version is still serving, because
+> The hook Jobs run while the **old** release is still serving, because
 > Helm runs pre-upgrade hooks before it changes the Deployments — writes made
 > during the dump may or may not be in it. For a strictly consistent
 > pre-upgrade dump, stop the application first:
@@ -319,8 +329,8 @@ for an image older than the pre-build step.
 
 The API pods are replaced one at a time: the hook Jobs run first, then a new
 pod starts, becomes ready, and only then does an old one go. For that time
-**two releases serve side by side** behind one Service. 2.0 needs no Redis for
-it: what the processes share lives in PostgreSQL
+**two releases serve side by side** behind one Service. TaskSense needs no
+Redis for it: what the processes share lives in PostgreSQL
 ([15-SCALING-AND-HA](15-SCALING-AND-HA.md)).
 
 That is safe for a release that is **rolling-safe**, which means both of:
@@ -340,7 +350,7 @@ upgrade:
 
 ```bash
 helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense \
-  --version 2.0.1 -n tasksense -f my-values.yaml --set strategy.type=Recreate
+  --version 1.2.0 -n tasksense -f my-values.yaml --set strategy.type=Recreate
 ```
 
 **Rolling back on Kubernetes:** `helm rollback tasksense -n tasksense` puts the
@@ -351,11 +361,16 @@ dump from the backup PVC as well:
 
 ---
 
-## Upgrading from 1.x to 2.0
+## Upgrading from the previous version
 
-TaskSense 2.0 is the same product on a new foundation: the backend is
-rewritten in Go, and the database is **PostgreSQL 17** instead of MongoDB.
-What people see does not change:
+The previous version of TaskSense ran on Node.js and MongoDB; its releases are
+1.0.0 to 1.1.6. TaskSense 1.1.0 is the same product on a new foundation: the
+backend is rewritten in Go, and the database is **PostgreSQL 17** instead of
+MongoDB. The upgrade starts from the previous version's 1.1.x — best its last
+release, 1.1.6 — and going from 1.1.6 to 1.1.0 is supported although the number
+is lower: the two lines are told apart by their data store, not their number
+([below](#how-a-configuration-of-the-previous-version-is-recognised)). What
+people see does not change:
 
 - the same web interface, the same REST API (`/api/v1`) and the same
   Jira-compatible API (`/rest/...`);
@@ -365,91 +380,101 @@ What people see does not change:
 
 What changes for you:
 
-| | 1.x | 2.0 |
+| | The previous version (Node.js + MongoDB) | TaskSense 1.1.0 and later |
 | --- | --- | --- |
 | Deployment files | `github.com/meiksense/tasksense-deployment` | `github.com/meiksense/mks-tasksense-deployment` (this repository) |
 | Image | `ghcr.io/meiksense/tasksense` | `ghcr.io/meiksense/mks-tasksense` |
-| Chart | `oci://ghcr.io/meiksense/charts/tasksense` (1.x versions) | the same chart, 2.x versions — resource and PVC names do not change |
+| Versions | 1.0.0 to 1.1.6 (the last) | 1.1.0 and later |
+| Chart | `oci://ghcr.io/meiksense/charts/tasksense` (the previous version's releases) | the same chart name, versions 1.1.0 and later — resource and PVC names do not change |
 | Database | MongoDB 7 | PostgreSQL 17 — bundled on Compose (`bundled-postgres`), yours on Kubernetes |
 | Data volume mount path | `/app/api/data` | `/app/data` — the same volume (`tasksense-app-data`, the `<release>-data` PVC), the same `uploads/` layout |
 | Processes | API, import, sync and automation workers, `WORKER_ROLE` | the same roles and ports, one binary (`tasksense-worker`) |
 | Several API processes | need Redis | need no Redis ([15-SCALING-AND-HA](15-SCALING-AND-HA.md)) |
 | Image base | Node.js | distroless, no shell; read-only root filesystem ([06-SECURITY](06-SECURITY.md)) |
 
-### What is not in 2.0
+### What is not in TaskSense 1.1.0
 
 **The service desk, ITSM and ITAM** — the customer portal, SLAs, queues,
-request types and assets — **are not in 2.0.** They are designed separately and
-come in a later 2.x release. **An installation that uses them stays on 1.x
-until then**; the 1.x deployment files stay at
+request types and assets — **are not in TaskSense 1.1.0.** They are designed
+separately and come in a later release. **An installation that uses them stays
+on the previous version until then**; its deployment files stay at
 <https://github.com/meiksense/tasksense-deployment>. The importer reports their
 collections as *not loaded (out of scope)* and leaves them in MongoDB
 untouched.
 
-Not yet available in 2.0.0, following in 2.x:
+Not yet available in 1.1.0, following in a later release:
 
 - **The Jira site-backup (`entities.xml`) import.**
 - **The Jira two-way sync and the Jira and Confluence migrations over the
-  API** are being ported to 2.x. The sync worker (`WORKER_ROLE=sync`) is in
-  place and runs them as they arrive — the release notes of your 2.x version
-  say what is there. If your teams work through the Jira sync every day, read
+  API** are being ported. The sync worker (`WORKER_ROLE=sync`) is in place
+  and runs them as they arrive — the release notes of your version say what is
+  there. If your teams work through the Jira sync every day, read
   those notes before you choose a date.
 
-Agent task execution stays off (`AGENT_EXECUTOR=off`), as in 1.x.
+Agent task execution stays off (`AGENT_EXECUTOR=off`), as in the previous
+version.
 
 ### Before you start
 
-- [ ] **You run 1.1.x.** Any 1.1 patch. On 1.0.x, upgrade to 1.1.6 first with
-      the 1.x deployment files; the importer reads the data as 1.1 left it.
-- [ ] **Nobody depends on the service desk, ITSM or ITAM** — [above](#what-is-not-in-20).
-- [ ] **You have the 1.x `STORAGE_SECRET`** — [below](#storage_secret-carries-over).
-- [ ] **A recent 1.x backup is off the host**, as for any upgrade. The upgrade
+- [ ] **You run the previous version's 1.1.x.** Any 1.1 patch; best its last
+      release, 1.1.6. On 1.0.x, upgrade to 1.1.6 first with the previous
+      version's own deployment files; the importer reads the data as 1.1 left
+      it. From 1.1.6 to TaskSense 1.1.0 is the supported step, although the
+      number is lower.
+- [ ] **Nobody depends on the service desk, ITSM or ITAM** — [above](#what-is-not-in-tasksense-110).
+- [ ] **You have the previous version's `STORAGE_SECRET`** — [below](#storage_secret-carries-over).
+- [ ] **A recent backup of the previous version is off the host**, as for any
+      upgrade. The upgrade
       takes its own as well.
 - [ ] **PostgreSQL is decided:** bundled (Compose) or yours, prepared as in
       [16-EXTERNAL-DATABASES](16-EXTERNAL-DATABASES.md) — version 17, the
       three extensions, session-mode connections only.
-- [ ] **Disk:** room for one more 1.x backup and for the PostgreSQL database.
+- [ ] **Disk:** room for one more backup of the previous version and for the
+      PostgreSQL database.
       Plan the database at about the size of the MongoDB data and measure it
       on the rehearsal.
-- [ ] **The registry token** pulls `ghcr.io/meiksense/mks-tasksense:2.0.0`
+- [ ] **The registry token** pulls `ghcr.io/meiksense/mks-tasksense:1.1.0`
       (`docker pull` it, or `helm pull` the chart). If it is refused, ask us
       for access before the window.
 - [ ] **A rehearsal** on a copy — a cloned VM, a restored backup, or path B —
       so you know how long the import takes and what its reports say.
-- [ ] **The window.** From the moment 1.x stops until 2.0 is healthy nobody
-      works: the backup, the migration and the import. Minutes on a small
+- [ ] **The window.** From the moment the previous version stops until
+      TaskSense 1.1.0 is healthy nobody works: the backup, the migration and the import. Minutes on a small
       installation; with millions of tasks, plan hours (about 1–1.5 h for
       2 M tasks and 40 M history rows in our measurements). The rehearsal
       gives you your own number.
-- [ ] **Automation is quiet.** Before the freeze, let 1.x finish the rules it
-      is running. A *Delay* step still waiting in 1.x does not move to 2.0.
+- [ ] **Automation is quiet.** Before the freeze, let the previous version
+      finish the rules it is running. A *Delay* step still waiting there does
+      not move to TaskSense 1.1.0.
 - [ ] **The reverse proxy is updated** from [examples/nginx.conf](../examples/nginx.conf)
-      or [examples/Caddyfile](../examples/Caddyfile), in the same window. 2.0's
-      live-update stream is `/api/v1/sync/stream`, which must be unbuffered
-      like 1.x's stream, and more upload routes take the large body limit. The
-      2.0 examples keep 1.x's paths too, so the new file can go in before the
-      upgrade.
+      or [examples/Caddyfile](../examples/Caddyfile), in the same window.
+      TaskSense 1.1.0's live-update stream is `/api/v1/sync/stream`, which must
+      be unbuffered like the previous version's stream, and more upload routes
+      take the large body limit. The examples keep the previous version's paths
+      too, so the new file can go in before the upgrade.
 
 ### Which way: A, B or C
 
-| | Choose it when | Downtime | Back to 1.x |
+| | Choose it when | Downtime | Back to the previous version |
 | --- | --- | --- | --- |
-| **A. In place** *(recommended)* | Most installations. One command on Compose, one `helm upgrade` on Kubernetes | the whole import | `rollback.sh` / `helm rollback` — 1.x against its untouched MongoDB |
-| **B. Side by side** | You want 2.0 running and checked before the switch, or the import is long and you want to rehearse it in production conditions | the final import only | switch the proxy back; 1.x was never touched |
-| **C. Fresh install + Jira re-sync** | TaskSense was only a front-end for Jira, and nothing lives only in TaskSense | none for Jira; TaskSense-only data is not carried | 1.x is untouched |
+| **A. In place** *(recommended)* | Most installations. One command on Compose, one `helm upgrade` on Kubernetes | the whole import | `rollback.sh` / `helm rollback` — the previous version against its untouched MongoDB |
+| **B. Side by side** | You want TaskSense 1.1.0 running and checked before the switch, or the import is long and you want to rehearse it in production conditions | the final import only | switch the proxy back; the previous version was never touched |
+| **C. Fresh install + Jira re-sync** | TaskSense was only a front-end for Jira, and nothing lives only in TaskSense | none for Jira; TaskSense-only data is not carried | the previous version is untouched |
 
-In every path the importer **only reads** MongoDB. 1.x keeps its data exactly
-as it was at the moment you stopped it.
+In every path the importer **only reads** MongoDB. The previous version keeps
+its data exactly as it was at the moment you stopped it.
 
 ### STORAGE_SECRET carries over
 
-**`STORAGE_SECRET` must be the same value as in 1.x.** Credentials 1.x sealed —
-object-storage keys, model-provider API keys, LDAP bind passwords, the SMTP
-relay password, webhook secrets — are copied as stored and open in 2.0 only
-under the same value. With another value 2.0 starts, but those integrations
-stop working: directory sign-in, mail, storage and webhooks among them.
+**`STORAGE_SECRET` must be the same value as in the previous version.**
+Credentials it sealed — object-storage keys, model-provider API keys, LDAP bind
+passwords, the SMTP relay password, webhook secrets — are copied as stored and
+open in TaskSense 1.1.0 only under the same value. With another value TaskSense
+starts, but those integrations stop working: directory sign-in, mail, storage
+and webhooks among them.
 
-The in-place paths keep it for you (the 1.x `.env`, the 1.x Secret). For path
+The in-place paths keep it for you (the previous version's `.env`, its
+Secret). For path
 B and a new values file, copy it across deliberately, and compare without
 printing it:
 
@@ -461,10 +486,61 @@ done
 
 Expected: the same checksum twice.
 
+### How a configuration of the previous version is recognised
+
+Both lines number their releases 1.1.x — the previous version 1.0.0 to 1.1.6,
+this one 1.1.0 and later — so the deployment files do not tell them apart by
+`TASKSENSE_VERSION`. They look at the data store the configuration runs on.
+
+**On Docker Compose** a `.env` is the previous version's (Node.js + MongoDB)
+when any of these holds:
+
+- `COMPOSE_PROFILES` lists `bundled-mongo`, the previous version's bundled
+  database (this version's is `bundled-postgres`);
+- `TASKSENSE_IMAGE` names the previous version's image,
+  `ghcr.io/meiksense/tasksense` (or `ghcr.io/yurdtech/tasksense`, its name
+  before the move);
+- it names a MongoDB — `MONGODB_URI`, `MONGO_USER` or `MONGO_PASSWORD` — and no
+  PostgreSQL of its own: no `bundled-postgres` profile, no `POSTGRES_PASSWORD`,
+  no `DATABASE_URL`. A `DATABASE_URL` added to the previous version's `.env`
+  ahead of the upgrade, for your own PostgreSQL, does not change that: beside a
+  MongoDB it counts only in a file these deployment files wrote — one with the
+  `Converted from` line, or with a setting only this version has
+  (`POSTGRES_USER`, `POSTGRES_DB`, `API_DOCS_ENABLED`).
+
+A `.env` written from this repository's `.env.example` or by the wizard is read
+as TaskSense 1.1.0 or later, and so is one that `upgrade.sh --from-v1`
+converted: the conversion keeps `MONGO_*` / `MONGODB_*` for the import and adds
+a `Converted from <version>` line, and neither makes it the previous version's
+again.
+
+What follows from it:
+
+- Every script but `upgrade.sh --from-v1` refuses a configuration of the
+  previous version and names `./scripts/upgrade.sh 1.1.0 --from-v1`.
+- `--from-v1` starts from the previous version's 1.1.x and goes to 1.1.0 or
+  later. It does not compare the two numbers, so 1.1.6 → 1.1.0 is allowed.
+  `--from-v1` on a configuration of this version is refused.
+- `preflight.sh` refuses a `TASKSENSE_VERSION` below 1.1.0: "older than these
+  deployment files support (1.1.0+, PostgreSQL)".
+- After `--from-v1`, `rollback.sh` — with no version, or the recorded version of
+  the previous version — goes back to the previous version
+  ([below](#rolling-back-to-the-previous-version)). Any other rollback to a
+  version below 1.1.0 is refused: it runs on MongoDB, from its own deployment
+  files.
+
+**On Kubernetes** the chart reads the running release's ConfigMap,
+`<release>-env`: `MONGODB_DB` without `DB_MAX_CONNS` is the previous version's
+chart. A release older than that ConfigMap is told by its version, below 1.1.0.
+An in-place `helm upgrade` of such a release is refused unless
+`upgrade.fromV1=true`; `upgrade.fromV1=true` on a release that already runs on
+PostgreSQL is refused too ([below](#a-in-place-on-kubernetes-and-openshift)).
+
 ### A. In place on Docker Compose
 
-The 2.0 deployment files go into a directory of their own, beside the 1.x
-ones; the 1.x directory stays as it is, for a rollback.
+The deployment files of TaskSense 1.1.0 go into a directory of their own,
+beside the previous version's; that directory stays as it is, for a
+rollback.
 
 ```bash
 cd /opt
@@ -472,50 +548,56 @@ git clone https://github.com/meiksense/mks-tasksense-deployment.git
 cd mks-tasksense-deployment
 cp ../tasksense-deployment/compose/.env compose/.env && chmod 600 compose/.env
 cp ../tasksense-deployment/compose/certs/*.pem compose/certs/ 2>/dev/null   # your CA, if any
-./scripts/upgrade.sh 2.0.0 --from-v1
+./scripts/upgrade.sh 1.1.0 --from-v1
 ```
 
 (With `TASKSENSE_ENV_FILE` pointing at your configuration, keep it set
 instead of copying the file.)
 
-`upgrade.sh` refuses to go from 1.x to 2.x without `--from-v1`. With it, in
-order:
+`upgrade.sh` refuses a configuration of the previous version without
+`--from-v1` ([how it tells](#how-a-configuration-of-the-previous-version-is-recognised)).
+With it, in order:
 
-1. **Keeps the 1.x configuration** as `backups/env-v1-<stamp>` and converts
+1. **Keeps the previous version's configuration** as `backups/env-v1-<stamp>`
+   and converts
    `.env`: `bundled-mongo` becomes `bundled-postgres` with a generated
    `POSTGRES_PASSWORD` — unless you have set `DATABASE_URL` to your own
    PostgreSQL first. `MONGO_USER`, `MONGO_PASSWORD`, `MONGODB_URI` and
-   `MONGODB_DB` stay, for the import. `TASKSENSE_VERSION` becomes `2.0.0`. A
-   `TASKSENSE_IMAGE` that names the 1.x default image is dropped; one that
-   names your mirror stays — point it at your copy of the 2.0 image.
-2. **Preflight**, then **fetches the 2.0 image and the `postgres` image**
-   while 1.x still serves.
-3. **Stops the 1.x application, import worker and sync worker.**
-4. **Takes the 1.x backup** exactly as 1.x's `backup.sh` does — a
+   `MONGODB_DB` stay, for the import. `TASKSENSE_VERSION` becomes the target,
+   `1.1.0`. A `TASKSENSE_IMAGE` that names the previous version's default image
+   is dropped; one that names your mirror stays — point it at your copy of the
+   `mks-tasksense` image.
+2. **Preflight**, then **fetches the TaskSense 1.1.0 image and the `postgres`
+   image** while the previous version still serves.
+3. **Stops the previous version's application, import worker and sync
+   worker.**
+4. **Takes the previous version's backup** exactly as its `backup.sh` does — a
    `mongodump` of `MONGODB_DB`, the data volume and `.env` — as
-   `backups/tasksense-pre-v2-<stamp>.tar.gz`. It is a 1.x archive:
-   1.x's `restore.sh` restores it.
+   `backups/tasksense-pre-v2-<stamp>.tar.gz`. It is an archive of the previous
+   version: its own `restore.sh` restores it.
 5. **Starts PostgreSQL** and runs `tasksense-migrate up`. The pre-build
-   step of an upgrade within 2.x runs before it, and has nothing to do: the
+   step of an ordinary upgrade runs before it, and has nothing to do: the
    database is new, so the migrations create every index on empty tables
    and the import fills them, while nothing serves on PostgreSQL yet.
-6. **Imports**, unless `--no-import`: starts the 1.x MongoDB **read-only for
-   the import** (profile `v1-mongo`, the same `tasksense-mongo-data` volume —
+6. **Imports**, unless `--no-import`: starts the previous version's MongoDB
+   **read-only for the import** (profile `v1-mongo`, the same `tasksense-mongo-data` volume —
    or reads your own `MONGODB_URI`) and runs `tasksense-mongo-import`
    `preflight`, `load` and `reconcile` ([The import](#the-import)). Blocking
    preflight findings stop the upgrade unless you pass `--accept-findings`; a
    reconcile mismatch stops it. The reports are in `backups/v1-import-<stamp>/`.
-7. **Stops the 1.x MongoDB, starts 2.0** and waits for its health check.
+7. **Stops the previous version's MongoDB, starts TaskSense 1.1.0** and waits
+   for its health check.
 
 | Flag | |
 | --- | --- |
-| `--from-v1` | Required for 1.x → 2.x. |
+| `--from-v1` | Required for the previous version → TaskSense 1.1.0 and later. |
 | `--accept-findings` | Go on past blocking preflight findings: the loader applies its default for each class and records every row it did not write as stored. Use it after you have read the preflight report on a rehearsal — not to make a first run pass. |
-| `--no-import` | Skip step 6: 2.0 starts on an empty database, MongoDB stays as it was. Path C on the same host. |
+| `--no-import` | Skip step 6: TaskSense 1.1.0 starts on an empty database, MongoDB stays as it was. Path C on the same host. |
 | `--offline` | Load the images from the offline bundle instead of pulling ([Air-gapped](#air-gapped-upgrades)). |
 
-If a step fails, 2.0 is not started and 1.x stays stopped: go back with
-`./scripts/rollback.sh` ([below](#rolling-back-to-1x)), fix the cause — on a
+If a step fails, TaskSense 1.1.0 is not started and the previous version stays
+stopped: go back with `./scripts/rollback.sh`
+([below](#rolling-back-to-the-previous-version)), fix the cause — on a
 rehearsal, if it is a finding in the data — and upgrade again.
 
 Then check:
@@ -525,70 +607,78 @@ docker compose -f compose/docker-compose.yml ps -a
 #    → tasksense-app (healthy), tasksense-postgres (healthy), tasksense-sync (healthy),
 #      tasksense-migrate Exited (0); tasksense-mongo, if listed, stopped after the import
 curl -s http://127.0.0.1:3000/api/v1/version
-#    → {"version":"2.0.0",…,"service":"tasksense-api"}
+#    → {"version":"1.1.0",…,"service":"tasksense-api"}
 curl -s http://127.0.0.1:3000/api/v1/health
 #    → {"status":"ok",…,"database":"up","schema":{"state":"ok","version":…}}
 cat backups/v1-import-*/reconcile.md
 ```
 
-Sign in with an existing account — your session from 1.x is still valid —
+Sign in with an existing account — your session from the previous version is
+still valid —
 open a board, a document, an attachment, and sign in once through LDAP or
 OIDC if you use them. Watch a board update live in a second browser.
 
-**Keep the `tasksense-mongo-data` volume and the 1.x directory** until you
-have decided you will not go back. Nothing in 2.0 uses them.
+**Keep the `tasksense-mongo-data` volume and the previous version's
+directory** until you have decided you will not go back. Nothing in TaskSense
+1.1.0 uses them.
 
 ### A. In place on Kubernetes and OpenShift
 
-Write the 2.0 values file from your 1.x one:
+Write the TaskSense 1.1.0 values file from your previous version's one:
 
-| 1.x value | 2.0 |
+| The previous version's value | TaskSense 1.1.0 |
 | --- | --- |
 | `mongodbUri`, or `MONGODB_URI` in `existingSecret` | `databaseUrl`, or `DATABASE_URL` in `existingSecret` — your PostgreSQL ([16-EXTERNAL-DATABASES](16-EXTERNAL-DATABASES.md)). The chart bundles none. |
 | — | `upgrade.fromV1: true` — on the command line, for this one upgrade |
-| — | `upgrade.mongodbUri`: the 1.x MongoDB to import from. A 1.x `existingSecret` that has `MONGODB_URI` already provides it |
+| — | `upgrade.mongodbUri`: the previous version's MongoDB to import from. The previous version's `existingSecret` that has `MONGODB_URI` already provides it |
 | `config.mongodbDatabase` | `upgrade.mongodbDatabase` (default `tasksense`) |
 | `config.mongodb*`, `config.rateLimitStore`, `config.jiraBackupMaxGb`, `config.jiraBackupRetentionDays` | remove them |
 | `image.repository` (a mirror) | your copy of `ghcr.io/meiksense/mks-tasksense` |
 | `backup.image` (a mirror) | your copy of `postgres:17-alpine` |
 | `heapMb` and the workers' heap values | keep them: they now set `GOMEMLIMIT` |
 | `certs.*` | keep them; the chart sets `SSL_CERT_DIR=/certs`, and `DATABASE_URL` names the CA in `sslrootcert` |
-| `redis.*` | keep or remove — 2.0 does not use Redis |
-| `existingSecret` | keep it; `STORAGE_SECRET` in it must stay the 1.x value |
+| `redis.*` | keep or remove — TaskSense does not use Redis |
+| `existingSecret` | keep it; `STORAGE_SECRET` in it must stay the previous version's value |
 
 The rest of the upgrade values:
 
 | Value | Default | |
 | --- | --- | --- |
-| `upgrade.backupMongo` | `true` | A `mongodump` of the 1.x database to the backups PVC before anything else. Needs `backup.enabled` on in 1.x already; otherwise set `false` and take your own dump first. |
-| `upgrade.importData` | `true` | `false` starts 2.0 on an empty database (path C). |
+| `upgrade.backupMongo` | `true` | A `mongodump` of the previous version's database to the backups PVC before anything else. Needs `backup.enabled` on in the previous version already; otherwise set `false` and take your own dump first. |
+| `upgrade.importData` | `true` | `false` starts TaskSense 1.1.0 on an empty database (path C). |
 | `upgrade.acceptFindings` | `false` | As `--accept-findings` above. |
-| `upgrade.allowRunningV1` | `false` | Lets the upgrade run while 1.x API pods still serve. Not for a real upgrade — the import would miss what 1.x writes meanwhile. |
+| `upgrade.allowRunningV1` | `false` | Lets the upgrade run while the previous version's API pods still serve. Not for a real upgrade — the import would miss what they write meanwhile. |
 
-Then freeze 1.x and upgrade:
+Then freeze the previous version and upgrade:
 
 ```bash
-kubectl -n tasksense scale deploy -l app.kubernetes.io/instance=tasksense --replicas=0   # freeze 1.x writes
-helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense --version 2.0.0 -n tasksense \
-  -f my-values-v2.yaml --set upgrade.fromV1=true --wait --timeout 6h
+kubectl -n tasksense scale deploy -l app.kubernetes.io/instance=tasksense --replicas=0   # freeze the previous version's writes
+helm upgrade tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.1.0 -n tasksense \
+  -f my-values-1.1.0.yaml --set upgrade.fromV1=true --wait --timeout 6h
 ```
 
-With `autoscaling.enabled` in 1.x, the autoscaler scales the API back up:
-delete it first (`kubectl -n tasksense delete hpa -l app.kubernetes.io/instance=tasksense`);
-the 2.0 release creates it again. `--timeout` covers the import — set it from
+With `autoscaling.enabled` in the previous version, the autoscaler scales the
+API back up: delete it first
+(`kubectl -n tasksense delete hpa -l app.kubernetes.io/instance=tasksense`);
+the TaskSense 1.1.0 release creates it again. `--timeout` covers the import — set it from
 your rehearsal.
 
-The chart **refuses**, on the live cluster:
+The chart **refuses**, on the live cluster — it tells the previous version by
+the release's ConfigMap, not by its version number
+([how](#how-a-configuration-of-the-previous-version-is-recognised)):
 
-- upgrading a 1.x release without `upgrade.fromV1`;
-- `upgrade.fromV1` while 1.x API pods still run (unless `upgrade.allowRunningV1`);
-- `upgrade.fromV1` when the release already runs 2.x — the import runs once.
+- upgrading a release of the previous version without `upgrade.fromV1`;
+- `upgrade.fromV1` while the previous version's API pods still run (unless
+  `upgrade.allowRunningV1`);
+- `upgrade.fromV1` when the release already runs on PostgreSQL (TaskSense 1.1.0
+  or later) — the import runs once.
 
-What runs, in order, as hook Jobs before the 2.0 Deployments replace the 1.x
-ones (same names, same data PVC):
+What runs, in order, as hook Jobs before the TaskSense 1.1.0 Deployments
+replace the previous version's (same names, same data PVC):
 
 1. copies of the configuration the Jobs need;
-2. the 1.x `mongodump` to the backups PVC (`upgrade.backupMongo`);
+2. the previous version's `mongodump` to the backups PVC
+   (`upgrade.backupMongo`);
 3. `tasksense-migrate up` — the migration Job (its pre-build init container
    has nothing to do on the new database);
 4. the import: `preflight`, `load`, `reconcile`.
@@ -607,8 +697,8 @@ containers, `reconcile` as the container) logs each step's summary
 (`kubectl -n tasksense logs job/tasksense-v1-import --all-containers`); with
 `backup.enabled` the full reports are also written to the backups PVC as
 `v1-import-rev<N>-{preflight,load,reconcile}.{json,md}`. A blocking finding or a
-reconcile mismatch fails the Job, and with it the upgrade: 2.0 does not start,
-and `helm rollback` goes back to 1.x.
+reconcile mismatch fails the Job, and with it the upgrade: TaskSense 1.1.0 does
+not start, and `helm rollback` goes back to the previous version.
 
 **After the upgrade**, remove `upgrade.fromV1` from anything that runs
 `helm upgrade` (it defaults to `false`). The chart refuses a second import, so
@@ -616,69 +706,76 @@ leaving it on fails the next upgrade.
 
 ### B. Side by side
 
-Install 2.0 next to 1.x with its own PostgreSQL, import from the 1.x MongoDB,
-look at it, then move the users.
+Install TaskSense 1.1.0 next to the previous version with its own PostgreSQL,
+import from the previous version's MongoDB, look at it, then move the users.
 
-1. **Install 2.0 apart from 1.x.** On Kubernetes, a new namespace:
-   `helm install` with `upgrade.fromV1=true` and `upgrade.mongodbUri` set to
-   the 1.x MongoDB (a rehearsal while 1.x serves may need
-   `upgrade.allowRunningV1=true`). On Compose, **another host** — the 2.0
-   containers and volumes have the 1.x names, so the two stacks cannot share
-   one Docker host. Install it as in [01-INSTALL-COMPOSE](01-INSTALL-COMPOSE.md),
-   with the 1.x `STORAGE_SECRET`, up to the first sign-in — do not sign in or
-   change anything yet: the import brings 1.x's accounts and settings. Then:
+1. **Install TaskSense 1.1.0 apart from the previous version.** On Kubernetes,
+   a new namespace: `helm install` with `upgrade.fromV1=true` and
+   `upgrade.mongodbUri` set to the previous version's MongoDB (a rehearsal
+   while the previous version serves may need `upgrade.allowRunningV1=true`).
+   On Compose, **another host** — the containers and volumes of both versions
+   have the same names, so the two stacks cannot share one Docker host.
+   Install it as in [01-INSTALL-COMPOSE](01-INSTALL-COMPOSE.md), with the
+   previous version's `STORAGE_SECRET`, up to the first sign-in — do not sign
+   in or change anything yet: the import brings the previous version's
+   accounts and settings. Then:
 
    ```bash
    ./scripts/import-v1.sh --drop-first-admin-seed --mongo-uri 'mongodb://tasksense-ro:<pw>@mongo-1.corp.internal:27017,…/?replicaSet=rs0&authSource=admin&tls=true&tlsCAFile=/certs/corp-ca.pem'
    ```
 
-   It runs `preflight`, `load` and `reconcile` against this host's 2.0
+   It runs `preflight`, `load` and `reconcile` against this host's PostgreSQL
    database and writes the reports to `backups/v1-import-<stamp>/`;
    `--accept-findings` as above. Without `--mongo-uri` it reads the `v1-mongo`
-   volume on this host — the way to rehearse on a clone of a 1.x VM whose
-   MongoDB is the bundled one, which publishes no port.
-   `--drop-first-admin-seed`: 2.0's first start wrote its administrator
+   volume on this host — the way to rehearse on a clone of a VM of the
+   previous version whose MongoDB is the bundled one, which publishes no port.
+   `--drop-first-admin-seed`: TaskSense's first start wrote its administrator
    (`FIRST_ADMIN_EMAIL`, its workspace and membership), and the load will not
-   merge 1.x into those rows. The flag removes exactly them, in one
-   transaction, before loading. A 2.0 that holds anything more — a sign-in, a
+   merge the previous version into those rows. The flag removes exactly them,
+   in one transaction, before loading. An installation that holds anything
+   more — a sign-in, a
    changed setting, a space — is refused with or without it: import into an
    empty database instead. The later runs of step 4 do not need it.
-2. **Rehearse.** Read the reports, sign in, compare a few boards with 1.x.
-   Treat the 2.0 side as read-only meanwhile.
-3. **Freeze 1.x** — `docker compose … stop` in its directory, or scale it to 0.
+2. **Rehearse.** Read the reports, sign in, compare a few boards with the
+   previous version. Treat the new side as read-only meanwhile.
+3. **Freeze the previous version** — `docker compose … stop` in its directory,
+   or scale it to 0.
 4. **Run the import again.** A run over a database that already holds an
    earlier import copies only what changed, so the final window is short.
-   If people edited data in 2.0 during the rehearsal, start the final run on
+   If people edited data in TaskSense 1.1.0 during the rehearsal, start the
+   final run on
    an empty database instead. On Kubernetes the chart imports once per
    release: the final run is a fresh `helm install` into an empty database.
-5. **Switch** the reverse proxy, Ingress or Route to 2.0. `APP_URL` stays the
-   address users type.
+5. **Switch** the reverse proxy, Ingress or Route to TaskSense 1.1.0. `APP_URL`
+   stays the address users type.
 
-1.x stays untouched throughout. Going back is switching the proxy back and
-starting 1.x again; anything written in 2.0 since is not in it.
+The previous version stays untouched throughout. Going back is switching the
+proxy back and starting the previous version again; anything written in
+TaskSense 1.1.0 since is not in it.
 
-With the 1.x bundled MongoDB and no clone to rehearse on, path A is simpler.
+With the previous version's bundled MongoDB and no clone to rehearse on, path A
+is simpler.
 
 ### C. A fresh install and a Jira re-sync
 
 For an installation that used TaskSense only as a front-end to Jira: install
-2.0 empty, connect Jira again (Admin → Integrations), and let the migration
+TaskSense 1.1.0 empty, connect Jira again (Admin → Integrations), and let the migration
 bring the projects in.
 
 - **What is lost:** everything that lives only in TaskSense — pages,
   automation rules, comments and worklogs that are not in Jira, local
   accounts' history, attachments added only here.
-- **Needs** the Jira migration over the API, which is being ported to 2.x:
-  check the release notes of the 2.x version you install before choosing C.
-- **Compose:** a new host, or `./scripts/upgrade.sh 2.0.0 --from-v1
-  --no-import` on this one (the 1.x backup is still taken).
+- **Needs** the Jira migration over the API, which is being ported: check the
+  release notes of the version you install before choosing C.
+- **Compose:** a new host, or `./scripts/upgrade.sh 1.1.0 --from-v1
+  --no-import` on this one (the previous version's backup is still taken).
   **Kubernetes:** a new namespace, or the in-place upgrade with
   `--set upgrade.importData=false`.
 - The first administrator is `FIRST_ADMIN_EMAIL`, as on any first install.
 
 ### The import
 
-`tasksense-mongo-import` ships in the 2.0 image. The scripts and the chart run
+`tasksense-mongo-import` ships in the TaskSense 1.1.0 image. The scripts and the chart run
 its three steps for you; this is what they do.
 
 | Step | What it does | Stops the upgrade when |
@@ -703,12 +800,13 @@ the 1.1 data.
 
 - the service desk, ITSM and ITAM collections — *not loaded (out of scope)*,
   left in MongoDB;
-- 1.x's runtime state: the automation queue (drain it before the freeze),
-  job leases, sync signals and similar; 2.0 starts its own;
+- the previous version's runtime state: the automation queue (drain it before
+  the freeze), job leases, sync signals and similar; TaskSense 1.1.0 starts its
+  own;
 - anything else the reports list as not loaded, each with its reason.
 
-**It never writes to MongoDB.** On Compose the 1.x MongoDB runs only for the
-import and is stopped again afterwards.
+**It never writes to MongoDB.** On Compose the previous version's MongoDB runs
+only for the import and is stopped again afterwards.
 
 **It refuses a database that is not at the exact schema version of its
 image**, or whose last migration is dirty — which is why the migration runs
@@ -717,15 +815,16 @@ first.
 **A second run** over the same source writes nothing that has not changed,
 and a run that stopped can resume after its last committed batch.
 
-**Its bookkeeping** stays in the 2.0 database, in tables named
+**Its bookkeeping** stays in the PostgreSQL database, in tables named
 `mongo_import_*`: checkpoints, rejects and the record of each run. Leave them;
 a re-run reads them.
 
-### Settings from 1.x
+### Settings from the previous version
 
-The 2.0 application reads the 1.x variable names wherever the setting still
-exists, so a 1.x `.env` works after the conversion `upgrade.sh` makes. Every
-variable, with its 2.0 meaning: [17-ENVIRONMENT](17-ENVIRONMENT.md).
+TaskSense 1.1.0 reads the previous version's variable names wherever the
+setting still exists, so the previous version's `.env` works after the
+conversion `upgrade.sh` makes. Every variable, with its meaning now:
+[17-ENVIRONMENT](17-ENVIRONMENT.md).
 
 **Kept — same name, same meaning:** `PORT`, `APP_URL`, `CORS_ALLOWED_ORIGINS`,
 `TRUST_PROXY`, `DEPLOYMENT_MODE`, `FIRST_ADMIN_EMAIL`, `OWNER_EMAILS`,
@@ -750,31 +849,32 @@ Compose also `TASKSENSE_VERSION`, `TASKSENSE_IMAGE`, `COMPOSE_PROFILES`,
 `BIND_ADDRESS`, `HTTP_PORT`, `APP_REPLICAS`, every `*_CPU_LIMIT` and
 `*_MEMORY_LIMIT`, `CADDY_IMAGE`, `CADDY_VERSION`.
 
-`LOG_LEVEL` accepts the 1.x levels: `verbose` and `debug` mean `debug`, `log`
-means `info`, `fatal` means `error`; 2.0 also takes `info`.
+`LOG_LEVEL` accepts the previous version's levels: `verbose` and `debug` mean
+`debug`, `log` means `info`, `fatal` means `error`; TaskSense 1.1.0 also takes
+`info`.
 
-**Kept, not used by 2.0:** `REDIS_URL`, `REDIS_SENTINELS`,
+**Kept, not used:** `REDIS_URL`, `REDIS_SENTINELS`,
 `REDIS_SENTINEL_NAME`, `REDIS_SENTINEL_PASSWORD`, `REDIS_CLUSTER_NODES`,
 `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_TLS`, `REDIS_KEY_PREFIX`,
 `BUNDLED_REDIS_PASSWORD`, `REDIS_IMAGE`, `REDIS_VERSION`, `REDIS_CPU_LIMIT`,
-`REDIS_MEMORY_LIMIT`. The Redis settings are kept exactly as in 1.x, but
-TaskSense 2.0 does not use Redis — they are kept for a possible later use
-after load tests. 2.0 only checks that a `REDIS_URL`, if set, is a `redis://`
-or `rediss://` URL.
+`REDIS_MEMORY_LIMIT`. The Redis settings are kept exactly as in the previous
+version, but TaskSense does not use Redis — they are kept for a possible later
+use after load tests. TaskSense only checks that a `REDIS_URL`, if set, is a
+`redis://` or `rediss://` URL.
 
 **Renamed, or changed meaning:**
 
-| 1.x | 2.0 |
+| The previous version | TaskSense 1.1.0 and later |
 | --- | --- |
 | `MONGODB_URI` | `DATABASE_URL` — a `postgres://` URL. `MONGODB_URI` and `MONGODB_DB` stay only as the **import source** of the upgrade, read by `tasksense-mongo-import`. |
 | `NODE_ENV` | `APP_ENV` (`production`); `NODE_ENV` is still accepted as a fallback. |
-| `SWAGGER_ENABLED` | `API_DOCS_ENABLED` — the API reference at `/api-docs`; 1.x's API browser at `/api/v1/swagger` is not served. The conversion renames the line and keeps its value. Helm: `config.swaggerEnabled` is `config.apiDocsEnabled`; the old key is honoured while the new one is unset, and the install notes ask you to rename it. |
+| `SWAGGER_ENABLED` | `API_DOCS_ENABLED` — the API reference at `/api-docs`; the previous version's API browser at `/api/v1/swagger` is not served. The conversion renames the line and keeps its value. Helm: `config.swaggerEnabled` is `config.apiDocsEnabled`; the old key is honoured while the new one is unset, and the install notes ask you to rename it. |
 | `MIGRATE_ON_BOOT` (`auto` / `manual`) | `MIGRATE_ON_START` (`true` / `false`, default `false`). Compose and Helm keep it `false`: a migrate step runs first. |
 | `NODE_EXTRA_CA_CERTS` | `SSL_CERT_DIR=/certs`: every PEM under `/certs` is trusted in addition to the system roots. Compose sets it; Helm sets it when certificates are mounted. PostgreSQL's CA goes in `DATABASE_URL` (`sslrootcert=/certs/<ca>.pem`). |
 | `APP_HEAP_MB`, `WORKER_HEAP_MB`, `SYNC_HEAP_MB` (Compose), `heapMb` (Helm) | Still read; they now set `GOMEMLIMIT`, the Go runtime's soft memory limit in MiB, instead of `NODE_OPTIONS`. Keep them at about 75–80 % of the memory limit. |
-| `MONGO_USER`, `MONGO_PASSWORD`, `MONGO_IMAGE`, `MONGO_VERSION` | Only for the `v1-mongo` profile: the 1.x bundled MongoDB, read during the upgrade import. |
+| `MONGO_USER`, `MONGO_PASSWORD`, `MONGO_IMAGE`, `MONGO_VERSION` | Only for the `v1-mongo` profile: the previous version's bundled MongoDB, read during the upgrade import. |
 
-**New in 2.0:** `DATABASE_URL`, `DB_MAX_CONNS` (20), `DB_MIN_CONNS` (2),
+**New in 1.1.0:** `DATABASE_URL`, `DB_MAX_CONNS` (20), `DB_MIN_CONNS` (2),
 `DB_CONN_MAX_LIFETIME` (30m), `DB_CONN_MAX_IDLE_TIME` (5m),
 `DB_STATEMENT_TIMEOUT` (30s), `DB_CONNECT_TIMEOUT` (30s), `MIGRATE_ON_START`,
 `HTTP_BODY_LIMIT_BYTES` (10 MiB), `HTTP_REQUEST_TIMEOUT` (60s),
@@ -787,18 +887,19 @@ or `rediss://` URL.
 (`512MB`), `POSTGRES_MAX_CONNECTIONS` (`200`), `POSTGRES_CPU_LIMIT` (`2`),
 `POSTGRES_MEMORY_LIMIT` (`2g`).
 
-**Removed — ignored by 2.0; delete them when convenient, they do no harm:**
+**Removed — ignored by TaskSense 1.1.0 and later; delete them when convenient,
+they do no harm:**
 `MONGODB_COMPRESSORS`, `MONGODB_TIMEOUT_MS`, `MONGODB_OP_TIMEOUT_MS`,
 `MONGODB_MIN_POOL_SIZE`, `MONGODB_MAX_POOL_SIZE`, `MONGODB_COMMAND_MONITORING`,
 `MONGO_CACHE_GB`, `MONGO_CPU_LIMIT` and `MONGO_MEMORY_LIMIT` (unless
-`v1-mongo` is used), `NODE_OPTIONS`, `RATE_LIMIT_STORE` (2.0 always counts in
+`v1-mongo` is used), `NODE_OPTIONS`, `RATE_LIMIT_STORE` (TaskSense always counts in
 PostgreSQL), `STATE_BUILD_CONCURRENCY`, `STATE_BUILD_MAX_WAIT_MS`,
 `STATE_COMMENT_LIMIT`, `STATE_HISTORY_LIMIT`, `STATE_DOC_BODY_BUDGET`,
 `SETTINGS_CACHE_TTL_MS`, `WEB_ASSETS_SHARED_DIR`, `WEB_DIST_DIR`,
 `AGENT_WORKSPACE_ROOT`, `AGENT_EXEC_MAX_TURNS`, `AGENT_EXEC_ALLOW_NETWORK`,
 `REPLICATION_MIN_FREE_MB`, `AUTOMATION_WORKSPACE_CONCURRENCY`,
 `JIRA_BACKUP_MAX_GB`, `JIRA_BACKUP_RETENTION_DAYS` (the Jira backup landing is
-not in 2.0.0).
+not in 1.1.0).
 
 **Kept as they are:** `NODE_USE_ENV_PROXY=1` with `HTTPS_PROXY` / `HTTP_PROXY`
 / `NO_PROXY` still sends the outbound calls through your proxy, with the same
@@ -811,37 +912,39 @@ new; `config.mongodb*`, `config.rateLimitStore`, `config.jiraBackupMaxGb` and
 `upgrade.*` is new; `redis.*` is kept and unused. Full list:
 [02-INSTALL-KUBERNETES › Values reference](02-INSTALL-KUBERNETES.md#values-reference).
 
-### Rolling back to 1.x
+### Rolling back to the previous version
 
 **Compose**, after an upgrade with `--from-v1`:
 
 ```bash
-./scripts/rollback.sh                            # in the 2.0 directory
+./scripts/rollback.sh                            # in this repository's directory
 cd ../tasksense-deployment && ./scripts/install.sh
 ```
 
-`rollback.sh` stops 2.0 (`compose down`; volumes are kept) and puts the 1.x
-`.env` back; `install.sh` in the 1.x directory starts 1.x again. MongoDB was
-never modified, so 1.x comes back with its data exactly as it was at the
-upgrade.
+`rollback.sh` — with no version, or with the previous version's number it
+recorded (`./scripts/rollback.sh 1.1.6`) — stops TaskSense 1.1.0
+(`compose down`; volumes are kept) and puts the previous version's `.env`
+back; `install.sh` in the previous version's directory starts it again.
+MongoDB was never modified, so the previous version comes back with its data
+exactly as it was at the upgrade.
 
 **Kubernetes:**
 
 ```bash
-helm history tasksense -n tasksense              # the last 1.x revision
+helm history tasksense -n tasksense              # the last revision of the previous version
 helm rollback tasksense <revision> -n tasksense
 ```
 
-1.x starts against the untouched MongoDB; its Deployments and the data PVC are
-the ones 2.0 used.
+The previous version starts against the untouched MongoDB; its Deployments
+and the data PVC are the ones TaskSense 1.1.0 used.
 
-> **Anything written in 2.0 since the upgrade is not in 1.x** — it lives only
-> in PostgreSQL. Decide soon: on the first day a rollback costs little; after
-> a week it costs a week.
+> **Anything written in TaskSense 1.1.0 since the upgrade is not in the
+> previous version** — it lives only in PostgreSQL. Decide soon: on the first
+> day a rollback costs little; after a week it costs a week.
 
-If 1.x's MongoDB had to be restored after all, the pre-v2 archive is a 1.x
-backup: restore it with the 1.x `restore.sh`, or from the `mongodump` on the
-backups PVC.
+If the previous version's MongoDB had to be restored after all, the pre-v2
+archive is a backup of the previous version: restore it with its own
+`restore.sh`, or from the `mongodump` on the backups PVC.
 
 ---
 

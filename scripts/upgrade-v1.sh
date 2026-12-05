@@ -1,36 +1,47 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2154  # TARGET, CURRENT, OFFLINE, NO_IMPORT, ACCEPT_FINDINGS come from upgrade.sh
 #
-# The upgrade from 1.1.x (MongoDB) to 2.x (PostgreSQL). Sourced by upgrade.sh
-# for `./scripts/upgrade.sh 2.0.0 --from-v1`; not meant to be run directly.
+# The upgrade from the previous version (Node.js + MongoDB, its 1.1.x) to
+# TaskSense 1.1.0 or later (Go + PostgreSQL). Sourced by upgrade.sh for
+# `./scripts/upgrade.sh 1.1.0 --from-v1` once env_is_v1 has recognised the
+# configuration by its data store; not meant to be run directly.
 #
-# In order — and nothing before step 5 changes anything 1.x could notice:
+# Both lines number their releases 1.1.x, so the two numbers are never
+# compared: the previous version's 1.1.6 goes to 1.1.0 although 1.1.0 is the
+# lower number. What is checked is that the source is the previous version's
+# 1.1.x and the target a release of this line (MIN_APP_VERSION or later).
 #
-#   1. checks: 1.1.x → 2.x only; the 1.x configuration is kept as it is
-#      (backups/env-v1-<stamp>) and a 2.0 one is prepared beside it
-#   2. preflight of the 2.0 configuration; the 2.0 and PostgreSQL images are
-#      fetched while 1.x still serves
-#   3. 1.x's app, workers and load balancer are stopped
-#   4. 1.x's backup, in 1.x's own format (backups/tasksense-pre-v2-*.tar.gz):
-#      the MongoDB dump, the files, the configuration — 1.x's restore.sh
-#      restores it
-#   5. the 2.0 configuration takes the place of the 1.x one; PostgreSQL starts
+# In order — and nothing before step 5 changes anything the previous version
+# could notice:
+#
+#   1. checks: the previous version's 1.1.x → 1.1.0 or later only; its
+#      configuration is kept as it is (backups/env-v1-<stamp>) and the new
+#      one is prepared beside it
+#   2. preflight of the new configuration; the new and PostgreSQL images are
+#      fetched while the previous version still serves
+#   3. the previous version's app, workers and load balancer are stopped
+#   4. its backup, in its own format (backups/tasksense-pre-v2-*.tar.gz): the
+#      MongoDB dump, the files, the configuration — its restore.sh restores it
+#   5. the new configuration takes the place of the old one; PostgreSQL starts
 #      and `tasksense-migrate up` builds the schema (after the pre-build of
 #      upgrade.sh's step 3, which has nothing to do on this new database)
 #   6. unless --no-import: tasksense-mongo-import preflight, load, reconcile —
-#      reading the 1.x MongoDB, never writing to it
-#   7. 2.0 starts, and is checked healthy
+#      reading the previous version's MongoDB, never writing to it
+#   7. the new version starts, and is checked healthy
 #
-# Rollback at any point: ./scripts/rollback.sh — 2.0 stops, the 1.x
-# configuration comes back, and 1.x starts from its own deployment files on
-# the MongoDB it left.
+# Rollback at any point: ./scripts/rollback.sh — the new version stops, the
+# previous version's configuration comes back, and it starts from its own
+# deployment files on the MongoDB it left.
 
 case "${CURRENT}" in
   1.1.*) ;;
-  *) die "${CURRENT} → ${TARGET} is not supported: the upgrade to 2.0 starts from 1.1.x" \
-         "Upgrade 1.x to 1.1.6 with the 1.x deployment files first, then run this again." ;;
+  *) die "${CURRENT} → ${TARGET} is not supported: the upgrade from the previous version starts from its 1.1.x" \
+         "Upgrade it to ${V1_LAST_VERSION}, its last release, with its own deployment files (tasksense-deployment) first, then run this again." ;;
 esac
-[ "${TARGET%%.*}" = "2" ] || die "--from-v1 upgrades to 2.x (got ${TARGET})"
+# The pre-release suffix aside, as preflight reads it: 1.1.0-rc.1 is a 1.1.0.
+version_ge "${TARGET%%-*}" "${MIN_APP_VERSION}" \
+  || die "--from-v1 upgrades to TaskSense ${MIN_APP_VERSION} or later (got ${TARGET})" \
+         "The previous version's own releases stay with its own deployment files (tasksense-deployment)."
 
 STAMP="$(date -u +%Y%m%d-%H%M%SZ)"
 ( umask 077; mkdir -p "${BACKUPS_DIR}" )
@@ -38,18 +49,19 @@ V1_ENV_COPY="${BACKUPS_DIR}/env-v1-${STAMP}"
 V2_ENV="${ENV_FILE}.v2-draft"
 ( umask 077; cp "${ENV_FILE}" "${V1_ENV_COPY}" )
 
-step "Upgrade ${CURRENT} → ${TARGET}, MongoDB → PostgreSQL"
+step "Upgrade ${CURRENT} → ${TARGET}, the previous version (MongoDB) → PostgreSQL"
 cat <<EOF
-  1.x configuration   kept at ${V1_ENV_COPY}
-  1.x database        $(if v1_external_mongo; then uri_redacted "$(env_value MONGODB_URI)"; else echo "the bundled MongoDB (${MONGO_VOLUME})"; fi) — read, never written
-  import              $([ "${NO_IMPORT}" = "1" ] && echo "NO (--no-import): 2.0 starts empty" || echo "preflight, load, reconcile")
+  previous configuration  kept at ${V1_ENV_COPY}
+  previous database       $(if v1_external_mongo; then uri_redacted "$(env_value MONGODB_URI)"; else echo "the bundled MongoDB (${MONGO_VOLUME})"; fi) — read, never written
+  import                  $([ "${NO_IMPORT}" = "1" ] && echo "NO (--no-import): ${TARGET} starts empty" || echo "preflight, load, reconcile")
 
-  Not in 2.0: the service desk, ITSM and ITAM. If you use them, stop here and
-  stay on 1.x until a later 2.x release brings them (docs/08-UPGRADE.md).
+  Not in TaskSense ${MIN_APP_VERSION}: the service desk, ITSM and ITAM. If you use
+  them, stop here and stay on the previous version until a later release
+  brings them (docs/08-UPGRADE.md).
 EOF
 confirm "Continue?" || { info "cancelled — nothing was changed"; rm -f "${V1_ENV_COPY}"; exit 0; }
 
-# ── 1. The 2.0 configuration, prepared beside the 1.x one ────────────────────
+# ── 1. The new configuration, prepared beside the previous version's ─────────
 ( umask 077; cp "${ENV_FILE}" "${V2_ENV}" )
 PROFILES_V1="$(env_profiles)"
 PROFILES_V2=""
@@ -66,20 +78,22 @@ env_set "${V2_ENV}" COMPOSE_PROFILES "${PROFILES_V2}"
 env_set "${V2_ENV}" TASKSENSE_VERSION "${TARGET}"
 CUSTOM_IMAGE="$(env_value TASKSENSE_IMAGE)"
 if is_v1_image "${CUSTOM_IMAGE}"; then env_set "${V2_ENV}" TASKSENSE_IMAGE ""; CUSTOM_IMAGE=""; fi
-# 1.x's switch for its API browser is 2.0's for the API reference at /api-docs.
+# The previous version's switch for its API browser is this version's for the
+# API reference at /api-docs.
 env_rename "${V2_ENV}" SWAGGER_ENABLED API_DOCS_ENABLED
 {
   printf '\n# ── Converted from %s on %s (scripts/upgrade.sh --from-v1) ──\n' "${CURRENT}" "${STAMP}"
-  printf '# The 1.x original: %s. MONGO_* / MONGODB_* stay for the import from\n' "${V1_ENV_COPY}"
-  printf '# 1.x and can go once it is signed off; NODE_*, MONGODB_*_POOL_SIZE,\n'
-  printf '# RATE_LIMIT_STORE, MIGRATE_ON_BOOT and REDIS_* are ignored by 2.0.\n'
+  printf '# The previous version'"'"'s original: %s. MONGO_* / MONGODB_* stay for the\n' "${V1_ENV_COPY}"
+  printf '# import from it and can go once it is signed off; NODE_*,\n'
+  printf '# MONGODB_*_POOL_SIZE, RATE_LIMIT_STORE, MIGRATE_ON_BOOT and REDIS_* are\n'
+  printf '# ignored by TaskSense %s and later.\n' "${MIN_APP_VERSION}"
 } >> "${V2_ENV}"
-ok "2.0 configuration prepared: COMPOSE_PROFILES=${PROFILES_V2}$([ -z "$(env_value DATABASE_URL)" ] && echo ", bundled PostgreSQL (POSTGRES_PASSWORD generated)")"
+ok "${TARGET} configuration prepared: COMPOSE_PROFILES=${PROFILES_V2}$([ -z "$(env_value DATABASE_URL)" ] && echo ", bundled PostgreSQL (POSTGRES_PASSWORD generated)")"
 if [ -n "${CUSTOM_IMAGE}" ]; then
-  note "TASKSENSE_IMAGE=${CUSTOM_IMAGE} (your mirror): it must hold the 2.0 image, $(basename "${DEFAULT_IMAGE}"):${TARGET}"
+  note "TASKSENSE_IMAGE=${CUSTOM_IMAGE} (your mirror): it must hold $(basename "${DEFAULT_IMAGE}"):${TARGET}"
 fi
 
-# Everything below reads the 2.0 configuration, until step 5 makes it the real one.
+# Everything below reads the new configuration, until step 5 makes it the real one.
 V1_ENV_FILE="${ENV_FILE}"
 ENV_FILE="${V2_ENV}"
 
@@ -93,15 +107,15 @@ on_exit_v1() {
     case "${STAGE_V1}" in
       prepared|fetched)
         rm -f "${V2_ENV}"
-        warn "nothing was changed — 1.x is as it was" ;;
+        warn "nothing was changed — the previous version is as it was" ;;
       stopped|backed-up)
         rm -f "${V2_ENV}"
-        warn "1.x is STOPPED; its configuration and data are unchanged${BACKUP:+ (backup: ${BACKUP})}"
-        warn "start it again from the 1.x deployment files: ./scripts/install.sh there" ;;
+        warn "the previous version is STOPPED; its configuration and data are unchanged${BACKUP:+ (backup: ${BACKUP})}"
+        warn "start it again from its own deployment files: ./scripts/install.sh there" ;;
       *)
-        warn "the upgrade stopped after 2.0 took over the configuration (stage: ${STAGE_V1}); 1.x's MongoDB is untouched"
-        warn "back to 1.x:  ./scripts/rollback.sh        (1.x backup: ${BACKUP:-none})"
-        warn "or fix the cause above and finish forward — the configuration is 2.0's now:"
+        warn "the upgrade stopped after ${TARGET} took over the configuration (stage: ${STAGE_V1}); the previous version's MongoDB is untouched"
+        warn "back to the previous version:  ./scripts/rollback.sh        (its backup: ${BACKUP:-none})"
+        warn "or fix the cause above and finish forward — the configuration is ${TARGET}'s now:"
         warn "  ./scripts/import-v1.sh   (the import is resumable), then ./scripts/install.sh" ;;
     esac
   fi
@@ -109,11 +123,11 @@ on_exit_v1() {
 }
 trap on_exit_v1 EXIT
 
-# ── 2. Preflight and images, while 1.x serves ────────────────────────────────
+# ── 2. Preflight and images, while the previous version serves ───────────────
 PREFLIGHT_ARGS=(--target-version "${TARGET}")
 [ "${OFFLINE}" = "1" ] && PREFLIGHT_ARGS+=(--offline)
 TASKSENSE_ENV_FILE="${V2_ENV}" "${SCRIPT_DIR}/preflight.sh" "${PREFLIGHT_ARGS[@]}" \
-  || die "preflight of the 2.0 configuration failed — nothing was changed" "Fix the lines marked ${MARK_BAD} above (in ${V1_ENV_FILE}) and run the upgrade again."
+  || die "preflight of the ${TARGET} configuration failed — nothing was changed" "Fix the lines marked ${MARK_BAD} above (in ${V1_ENV_FILE}) and run the upgrade again."
 
 step "Fetching ${TARGET}"
 TARGET_IMAGE="$(app_image "${TARGET}")"
@@ -123,28 +137,28 @@ if [ "${OFFLINE}" = "1" ]; then
 else
   ensure_registry_login
   ensure_image "${TARGET_IMAGE}" || die "could not pull ${TARGET_IMAGE} — nothing was changed" \
-    "${CUSTOM_IMAGE:+Your mirror ${CUSTOM_IMAGE} must hold the 2.0 image: ./scripts/load-images.sh --registry … first.}"
+    "${CUSTOM_IMAGE:+Your mirror ${CUSTOM_IMAGE} must hold $(basename "${DEFAULT_IMAGE}"):${TARGET}: ./scripts/load-images.sh --registry … first.}"
 fi
 ensure_image "$(postgres_image)" || die "could not fetch $(postgres_image) — nothing was changed"
-ensure_image "$(mongo_image)" >/dev/null 2>&1 || warn "$(mongo_image) is not on this host — 1.x's backup needs it"
+ensure_image "$(mongo_image)" >/dev/null 2>&1 || warn "$(mongo_image) is not on this host — the previous version's backup needs it"
 ok "${TARGET_IMAGE}"
 STAGE_V1=fetched
 
-# ── 3. Stop 1.x ──────────────────────────────────────────────────────────────
-step "Stopping 1.x"
+# ── 3. Stop the previous version ─────────────────────────────────────────────
+step "Stopping the previous version"
 stop_app_tier
 stop_container "${LB_CONTAINER}"
 STAGE_V1=stopped
-ok "1.x's app and workers stopped — nothing writes to MongoDB from here"
+ok "the previous version's app and workers stopped — nothing writes to MongoDB from here"
 
-# ── 4. 1.x's backup ──────────────────────────────────────────────────────────
-step "Backup of 1.x (1.x's format)"
+# ── 4. The previous version's backup ─────────────────────────────────────────
+step "Backup of the previous version (its own format)"
 RECORD="$(mktemp)"
 ENV_FILE="${V1_ENV_FILE}" v1_backup "${CURRENT}" "${RECORD}"
 BACKUP="$(cat "${RECORD}")"; rm -f "${RECORD}"
 STAGE_V1=backed-up
 
-# ── 5. 2.0 takes over the configuration; the schema ──────────────────────────
+# ── 5. The new version takes over the configuration; the schema ─────────────
 step "PostgreSQL"
 mv "${V2_ENV}" "${V1_ENV_FILE}"
 ENV_FILE="${V1_ENV_FILE}"
@@ -156,9 +170,10 @@ if postgres_volume_exists; then
   note "${POSTGRES_VOLUME} exists already (an earlier attempt?) — the import upserts into it"
 fi
 # The pre-build (upgrade.sh's step 3) does not matter here; it runs so that
-# both paths take the same steps. The 2.0 database is new, so `up` builds
+# both paths take the same steps. The database is new, so `up` builds
 # every index on empty tables in seconds (the import fills them after), and
-# nothing serves on PostgreSQL that a build could hold up — 1.x runs on
+# nothing serves on PostgreSQL that a build could hold up — the previous
+# version runs on
 # MongoDB. It says "fresh database" and returns; on the volume of an earlier
 # attempt it finds the indexes there, or builds what a newer target adds
 # while nothing waits on it.
@@ -168,21 +183,21 @@ ok "schema $(schema_version)"
 
 # ── 6. Import ────────────────────────────────────────────────────────────────
 if [ "${NO_IMPORT}" = "1" ]; then
-  note "no import (--no-import): 2.0 starts empty; connect Jira again in Admin → Integrations"
+  note "no import (--no-import): ${TARGET} starts empty; connect Jira again in Admin → Integrations"
 else
   ENV_FILE="${V1_ENV_FILE}" v1_import "${ACCEPT_FINDINGS}"
 fi
 STAGE_V1=imported
 
-# ── 7. Start 2.0 ─────────────────────────────────────────────────────────────
+# ── 7. Start the new version ─────────────────────────────────────────────────
 step "Starting ${TARGET}"
 compose_up || die "${TARGET} did not start — ${COMPOSE[*]} logs app"
 wait_for_health 240 || { compose logs --tail 40 app || true; die "${TARGET} did not become healthy within 240s"; }
 STAGE_V1="done"
 running_version | sed 's/^/  /'
 step "Upgraded ${CURRENT} → ${TARGET}"
-note "1.x backup (1.x's format):   ${BACKUP}"
-note "1.x configuration:           ${V1_ENV_COPY}"
-[ "${NO_IMPORT}" = "1" ] || note "import reports:              ${REPORTS}"
-note "1.x's MongoDB volume (${MONGO_VOLUME}) is untouched; keep it until 2.0 is signed off"
-note "back to 1.x:  ./scripts/rollback.sh"
+note "previous version's backup (its format):  ${BACKUP}"
+note "previous version's configuration:        ${V1_ENV_COPY}"
+[ "${NO_IMPORT}" = "1" ] || note "import reports:                          ${REPORTS}"
+note "the previous version's MongoDB volume (${MONGO_VOLUME}) is untouched; keep it until ${TARGET} is signed off"
+note "back to the previous version:  ./scripts/rollback.sh"

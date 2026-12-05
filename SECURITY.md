@@ -23,7 +23,7 @@ goes to **info@meiksense.com**.
 
 ## What is in scope
 
-This repository holds deployment artifacts for TaskSense 2.0 — the Compose
+This repository holds deployment artifacts for TaskSense 1.1.0 and later — the Compose
 stack, the Helm chart, the scripts, the examples and the documentation. Issues
 in those belong here.
 
@@ -39,12 +39,13 @@ regulated installation are in
 ## Supported versions
 
 The current minor release and the one before it receive security fixes. These
-deployment files are for TaskSense **2.0.0** or later; installations on 1.x use
-the 1.x deployment repository,
+deployment files are for TaskSense **1.1.0** or later; installations on the
+previous version (Node.js + MongoDB) use its own deployment repository,
 [github.com/meiksense/tasksense-deployment](https://github.com/meiksense/tasksense-deployment),
-and its security policy. Moving from 1.x to 2.0 is described in
-[docs/08-UPGRADE.md](docs/08-UPGRADE.md#upgrading-from-1x-to-20); within 2.x,
-skipping minor versions is supported.
+and its security policy. Moving from the previous version to TaskSense 1.1.0
+is described in
+[docs/08-UPGRADE.md](docs/08-UPGRADE.md#upgrading-from-the-previous-version);
+from 1.1.0 on, skipping minor versions is supported.
 
 ## What we publish with each release
 

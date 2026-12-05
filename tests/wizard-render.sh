@@ -106,7 +106,7 @@ check "the database password where the example documents it" "0123456789abcdef01
   "$(value_of "${WORK}/rendered.env" POSTGRES_PASSWORD)"
 check "the sizing lands on the PostgreSQL settings" "4g 1GB" \
   "$(value_of "${WORK}/rendered.env" POSTGRES_MEMORY_LIMIT) $(value_of "${WORK}/rendered.env" POSTGRES_SHARED_BUFFERS)"
-check "nothing of 1.x's MongoDB is written" "0" "$(active_keys_of "${WORK}/rendered.env" | grep -c '^MONGO' || true)"
+check "nothing of the previous version's MongoDB is written" "0" "$(active_keys_of "${WORK}/rendered.env" | grep -c '^MONGO' || true)"
 check "no <CHANGE_ME_…> placeholder survives a full answer set" "0" \
   "$(grep -c '^[A-Z_]*=.*<CHANGE_ME' "${WORK}/rendered.env" || true)"
 
@@ -175,8 +175,8 @@ check "and it is labelled as not being from the example" "1" \
   "$(grep -c 'Settings added on this host' "${WORK}/rendered-extra.env")"
 
 # ── 3b. A renamed setting carries over under its new name ────────────────────
-# A .env from 2.0.0 or 1.x says SWAGGER_ENABLED, API_DOCS_ENABLED's name until
-# 2.0.0. Reconfiguring keeps its value under the new name and drops the old
+# A .env of the previous version says SWAGGER_ENABLED, API_DOCS_ENABLED's name
+# there. Reconfiguring keeps its value under the new name and drops the old
 # line — and the new name, where the file already has a value, wins.
 
 grep -v '^API_DOCS_ENABLED=' "${WORK}/answers.env" > "${WORK}/answers-old-name.env"

@@ -1,4 +1,4 @@
-# TaskSense behind Caddy (2.8 or newer). TaskSense 2.0.0 and later.
+# TaskSense behind Caddy (2.8 or newer). TaskSense 1.1.0 and later.
 #
 #   sudo cp examples/Caddyfile /etc/caddy/Caddyfile
 #   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
@@ -49,16 +49,16 @@ tasksense.corp.internal {
 		format filter {
 			wrap json
 			# Masks the ?ticket= value and the path tokens of the inbound-mail,
-			# invite and hook routes (service-desk/inbound is a 1.x route, kept so
-			# the same file serves both). Caddy < 2.8: put this line inside a
-			# "fields { }" block.
+			# invite and hook routes (service-desk/inbound is a route of the
+			# previous version, kept so the same file serves both). Caddy < 2.8:
+			# put this line inside a "fields { }" block.
 			request>uri regexp "(/api/v1/(?:inbound-mail|service-desk/inbound|invites|automation/hooks)/)[^/?]+|([?&]ticket=)[^&]*" "${1}${2}***"
 		}
 	}
 
 	# Live updates (server-sent events): /api/v1/sync/stream and
-	# /api/v1/agents/events/stream (/api/v1/state/stream is 1.x's, kept so the
-	# same file serves both).
+	# /api/v1/agents/events/stream (/api/v1/state/stream is the previous version's,
+	# kept so the same file serves both).
 	@stream path_regexp stream ^/api/v1/(sync|state|agents/events)/stream$
 	handle @stream {
 		reverse_proxy 127.0.0.1:3000 {
@@ -73,8 +73,8 @@ tasksense.corp.internal {
 	# Uploads and long-running imports — the same routes as in nginx.conf:
 	# task, document, test-case and automation attachments, staged uploads,
 	# the Jira-compatible attachment route, and the import routes (the Jira
-	# site-backup import follows in 2.x). The application enforces the real
-	# per-route ceilings (the upload caps in Admin → Storage, never above
+	# site-backup import follows in a later release). The application enforces
+	# the real per-route ceilings (the upload caps in Admin → Storage, never above
 	# STORAGE_UPLOAD_CEILING_MB) and answers 413 itself.
 	@upload path_regexp upload ^/(api/v1/(integrations/(jira|confluence|csv)/|import/)|api/v1/(tasks|docs|tests|automation)/[^/]+/attachments/?$|api/v1/attachments/staged/?$|rest/api/[23]/issue/[^/]+/attachments/?$)
 	handle @upload {

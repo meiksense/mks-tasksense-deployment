@@ -3,7 +3,7 @@
 Three feeds: **metrics** for Prometheus, **health endpoints** for probes and
 uptime checks, and **structured logs** for your SIEM. Ready-made alert rules
 are in [`examples/prometheus-alerts.yaml`](../examples/prometheus-alerts.yaml).
-Applies to **TaskSense 2.0.0** and later.
+Applies to **TaskSense 1.1.0** and later.
 
 ---
 
@@ -122,11 +122,12 @@ processes is meaningless.
 | `tasksense_license_valid`, `…_expired`, `…_invalid`, `…_perpetual` | gauge | The licence state, one 0/1 gauge each |
 | `tasksense_license_expires_in_days` | gauge | −1 when there is no date to count to; the gauges above say why |
 
-There are no MongoDB, Redis or Node.js metrics in 2.0, and none for an event
-loop: a Go process serves requests in parallel, so one slow request does not
-hold up the others. Queries and dashboards built on 1.x names
-(`tasksense_mongo_*`, `tasksense_redis_up`, `tasksense_event_loop_lag_*`,
-`tasksense_cluster_*`, `tasksense_singleton_job_*`) need the 2.0 names above.
+There are no MongoDB, Redis or Node.js metrics, and none for an event loop: a
+Go process serves requests in parallel, so one slow request does not hold up
+the others. Queries and dashboards built on the previous version's names
+(Node.js + MongoDB: `tasksense_mongo_*`, `tasksense_redis_up`,
+`tasksense_event_loop_lag_*`, `tasksense_cluster_*`, `tasksense_singleton_job_*`)
+need the names above.
 
 Not exported by TaskSense, and used by the alert file: readiness (from the
 health endpoint, through blackbox_exporter — below) and backup age (from your
@@ -186,7 +187,7 @@ A healthy answer:
 | `database` | `up` | PostgreSQL answered within 3 seconds. When it does not, the answer is a **503** instead |
 | `schema.state` | `ok` · `unknown` | `ok`, with the applied migration `version` (the number `tasksense-migrate version` prints). `unknown`: the version could not be read; the probe still passes. A migration that failed half-way (**dirty**) makes the answer a **503** — the database must be put right before anything serves ([10-TROUBLESHOOTING](10-TROUBLESHOOTING.md#the-migration-failed-half-way-dirty)) |
 
-There is no `indexes` field and no `redis` field in 2.0: indexes are built by
+There is no `indexes` field and no `redis` field: indexes are built by
 the migrations, before the application starts, and Redis is not used.
 
 > Point a Kubernetes `livenessProbe` at `/health/live`, never at `/health` or
@@ -331,7 +332,8 @@ stdout. A request:
 A request answered 5xx is logged at `ERROR` as `request failed`, with the
 cause in `err`; one refused with a 4xx at `WARN` as `request refused`. Probes
 of `/api/v1/health/live` are not logged. `LOG_LEVEL` accepts `debug`, `info`,
-`warn` and `error` (1.x's `verbose`, `log` and `fatal` are read as `debug`,
+`warn` and `error` (the previous version's `verbose`, `log` and `fatal` are
+read as `debug`,
 `info` and `error`).
 
 **Shipping them.** Compose writes container logs with Docker's `json-file`

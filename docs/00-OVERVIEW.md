@@ -1,8 +1,9 @@
 # Overview
 
 What TaskSense is, what running it on your own infrastructure involves, and what
-to decide before you start. Applies to **TaskSense 2.0.0** and later. For a 1.x
-installation, use the 1.x deployment files:
+to decide before you start. Applies to **TaskSense 1.1.0** and later. For an
+installation of the previous version (Node.js + MongoDB), use its own
+deployment files:
 <https://github.com/meiksense/tasksense-deployment>.
 
 ---
@@ -14,16 +15,18 @@ releases, a documents knowledge base, automation, reporting, and optional AI
 agents, with a Jira-compatible REST API. Think of the scope as Jira plus
 Confluence, in one application, running entirely inside your network.
 
-TaskSense 2.0 is the same product as 1.x on a new foundation: a backend
-written in Go, and **PostgreSQL 17** instead of MongoDB. The web interface,
+TaskSense 1.1.0 is the same product as the previous version (Node.js +
+MongoDB) on a new foundation: a backend written in Go, and **PostgreSQL 17**
+instead of MongoDB. The web interface,
 the API and the sign-in formats are unchanged.
 
-**Not in 2.0:** the service desk, ITSM and ITAM (customer portal, SLAs,
-queues, request types, assets) are designed separately and come in a later 2.x
-release; an installation that uses them stays on 1.x until then. Not yet in
-2.0.0, following in 2.x: the Jira site-backup import; the Jira two-way sync
-and the Jira and Confluence migrations over the API are being ported.
-[08-UPGRADE › What is not in 2.0](08-UPGRADE.md#what-is-not-in-20)
+**Not in TaskSense 1.1.0:** the service desk, ITSM and ITAM (customer portal,
+SLAs, queues, request types, assets) are designed separately and come in a
+later release; an installation that uses them stays on the previous version
+until then. Not yet in 1.1.0, following in a later release: the Jira
+site-backup import; the Jira two-way sync and the Jira and Confluence
+migrations over the API are being ported.
+[08-UPGRADE › What is not in TaskSense 1.1.0](08-UPGRADE.md#what-is-not-in-tasksense-110)
 
 ## What it is made of
 
@@ -58,8 +61,8 @@ One image, a database, and your reverse proxy.
 | --- | --- |
 | **API** | Serves the web interface and the REST API from one port, so there is one origin, one certificate and no CORS to configure. **One process** by default; 2 to 20 behind a load balancer when you need them, with nothing added but shared file storage — see [15-SCALING-AND-HA](15-SCALING-AND-HA.md). |
 | **migrate** | Brings the database schema up to the installed version (`tasksense-migrate up`), then exits. The API starts only after it succeeded. |
-| **Import worker** *(optional)* | The same image running only imports, so a large one never competes with users. The Jira site-backup import it runs follows in 2.x. |
-| **Sync worker** *(on by default)* | The same image running only the Jira sync, so reading a Jira site never competes with users. The two-way sync and the migrations over the API are being ported to 2.x; the worker runs them as they arrive and otherwise only answers its health check. [15-SCALING-AND-HA](15-SCALING-AND-HA.md#the-jira-sync-worker) |
+| **Import worker** *(optional)* | The same image running only imports, so a large one never competes with users. The Jira site-backup import it runs follows in a later release. |
+| **Sync worker** *(on by default)* | The same image running only the Jira sync, so reading a Jira site never competes with users. The two-way sync and the migrations over the API are being ported; the worker runs them as they arrive and otherwise only answers its health check. [15-SCALING-AND-HA](15-SCALING-AND-HA.md#the-jira-sync-worker) |
 | **Automation worker** *(optional, Kubernetes)* | The same image running only automation rules, for a busy installation. [15-SCALING-AND-HA](15-SCALING-AND-HA.md#the-automation-worker) |
 | **PostgreSQL 17** | The only data store: data, background work queues, live-update fan-out, sessions. Bundled as a container on Docker Compose, or yours (required on Kubernetes). |
 | **Data volume** | Attachments (unless you use object storage), upload staging, the application's own nightly archives. Shared by every API process (`ReadWriteMany` on Kubernetes, or attachments in an object store). |
@@ -68,8 +71,8 @@ Every process is the same binary in the same image; `WORKER_ROLE` decides
 what it runs. The image has no shell, runs as a non-root user and needs no
 writable root filesystem ([06-SECURITY](06-SECURITY.md)).
 
-There is **no Redis** in 2.0. The Redis settings from 1.x are kept but not
-used ([16-EXTERNAL-DATABASES › Redis](16-EXTERNAL-DATABASES.md#redis)).
+There is **no Redis**. The Redis settings from the previous version are kept
+but not used ([16-EXTERNAL-DATABASES › Redis](16-EXTERNAL-DATABASES.md#redis)).
 
 **Optional, and off unless you configure them:**
 
@@ -139,8 +142,8 @@ internet.
 
 A signed `LICENSE_KEY` enables the licensed tier. It is **verified offline** with
 an Ed25519 signature: no activation server, no phone-home, no usage reporting.
-The key encodes your organisation, a seat count and an optional expiry. A 1.x
-key keeps working in 2.0.
+The key encodes your organisation, a seat count and an optional expiry. A key of the
+previous version keeps working in TaskSense 1.1.0.
 
 Without a key the instance runs on free-tier limits: **10 accounts** and **500
 automation runs a month**. Everything else is the same software.
@@ -172,14 +175,16 @@ image, or a change ticket that wants every command written down
 the same installer. On Kubernetes it is `helm install` from
 `oci://ghcr.io/meiksense/charts/tasksense`.
 
-## Coming from 1.x
+## Coming from the previous version
 
-A 1.1.x installation upgrades to 2.0 with its data: accounts, passwords and
-sessions, tasks, documents, attachments, automation rules. The importer copies
-MongoDB into PostgreSQL and never changes MongoDB, so 1.x stays available for
-a rollback. Three ways — in place, side by side, or a fresh install with a Jira
+An installation of the previous version (Node.js + MongoDB) on 1.1.x — best its
+last release, 1.1.6 — upgrades to TaskSense 1.1.0 with its data, although 1.1.0
+is the lower number: accounts, passwords and sessions, tasks, documents,
+attachments, automation rules. The importer copies MongoDB into PostgreSQL and
+never changes MongoDB, so the previous version stays available for a
+rollback. Three ways — in place, side by side, or a fresh install with a Jira
 re-sync — and the one rule that matters most: **keep `STORAGE_SECRET`**.
-[08-UPGRADE › Upgrading from 1.x to 2.0](08-UPGRADE.md#upgrading-from-1x-to-20)
+[08-UPGRADE › Upgrading from the previous version](08-UPGRADE.md#upgrading-from-the-previous-version)
 
 ---
 
@@ -203,7 +208,7 @@ list, with what each team prepares, is
    for shared or replicated storage.
 6. **Where backups go.** A path on this host is not a backup. See
    [07-BACKUP-DR](07-BACKUP-DR.md).
-7. **Whether you come from 1.x** — and if so, which of the three ways, and
+7. **Whether you come from the previous version** — and if so, which of the three ways, and
    whether anybody uses the service desk, ITSM or ITAM (then not yet).
 8. **One API process or several.** Several need shared storage for files and
    a PostgreSQL connection budget, and change how upgrades and monitoring work
@@ -223,7 +228,7 @@ list, with what each team prepares, is
 | Reverse proxy and certificate | 30 min |
 | Connect the directory, test sign-in | 1 hour |
 | Backups configured and a restore rehearsed | 1 hour |
-| An upgrade from 1.x | a rehearsal first; the window depends on the data — minutes to hours |
+| An upgrade from the previous version | a rehearsal first; the window depends on the data — minutes to hours |
 | Security review | your timeline |
 
 A working installation in an afternoon is realistic once the checklist is
@@ -236,7 +241,7 @@ hypothesis.
 
 - Preparing your environment: [18-PRE-INSTALL-CHECKLIST](18-PRE-INSTALL-CHECKLIST.md)
 - Installing: [01-INSTALL-COMPOSE](01-INSTALL-COMPOSE.md) — or just run `./tasksense`
-- Upgrading from 1.x: [08-UPGRADE](08-UPGRADE.md#upgrading-from-1x-to-20)
+- Upgrading from the previous version: [08-UPGRADE](08-UPGRADE.md#upgrading-from-the-previous-version)
 - Every setting: [17-ENVIRONMENT](17-ENVIRONMENT.md)
 - For the security review: [06-SECURITY](06-SECURITY.md)
 - Backups and recovery: [07-BACKUP-DR](07-BACKUP-DR.md)

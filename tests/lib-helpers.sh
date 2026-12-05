@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # The helpers in scripts/lib.sh (and lib-v1.sh) that every operator script
-# leans on, and the refusal of a configuration copied from 1.x.
+# leans on, how a configuration of the previous version (Node.js + MongoDB) is
+# told apart by its data store, and its refusal.
 #
 #   tests/lib-helpers.sh
 #
@@ -31,10 +32,12 @@ libv1() {  # libv1 <env-file> <snippet>
 }
 
 # ── versions ─────────────────────────────────────────────────────────────────
-check "2.1.0 > 2.0.9"              "1"  "$(lib /dev/null 'version_cmp 2.1.0 2.0.9')"
-check "2.10.0 > 2.9.0 (numeric)"   "1"  "$(lib /dev/null 'version_cmp 2.10.0 2.9.0')"
-check "2.0.0-rc.1 < 2.0.0"         "-1" "$(lib /dev/null 'version_cmp 2.0.0-rc.1 2.0.0')"
-check "equal"                      "0"  "$(lib /dev/null 'version_cmp v2.0.0 2.0.0')"
+check "1.2.0 > 1.1.9"              "1"  "$(lib /dev/null 'version_cmp 1.2.0 1.1.9')"
+check "1.10.0 > 1.9.0 (numeric)"   "1"  "$(lib /dev/null 'version_cmp 1.10.0 1.9.0')"
+check "1.1.0-rc.1 < 1.1.0"         "-1" "$(lib /dev/null 'version_cmp 1.1.0-rc.1 1.1.0')"
+check "equal"                      "0"  "$(lib /dev/null 'version_cmp v1.1.0 1.1.0')"
+check "the first release on PostgreSQL is 1.1.0" "1.1.0" "$(lib /dev/null 'echo "${MIN_APP_VERSION}"')"
+check "the version these files ship with is the example's" "$(example_version)" "$(lib /dev/null 'release_version')"
 check "compose 2.19.1 is not >= 2.20.0" "no" "$(lib /dev/null 'version_ge 2.19.1 2.20.0 && echo yes || echo no')"
 check "semver_valid refuses latest" "no" "$(lib /dev/null 'semver_valid latest && echo yes || echo no')"
 
@@ -46,7 +49,7 @@ check "an IPv6 literal" "::1 5433" \
   "$(lib /dev/null 'printf "%s %s" "$(uri_host "postgres://u:p@[::1]:5433/x")" "$(uri_port "postgres://u:p@[::1]:5433/x" 5432)"')"
 check "credentials and query redacted for messages" "postgres://***@pg.acme.invalid:5432/tasksense" \
   "$(lib /dev/null 'uri_redacted "postgres://u:s3cret@pg.acme.invalid:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/ca.pem"')"
-check "the 1.x import: a MongoDB URI without its database" \
+check "the import from the previous version: a MongoDB URI without its database" \
   "mongodb://u:p@h/?tls=true&authSource=mydb" \
   "$(lib /dev/null 'mongo_uri_without_db "mongodb://u:p@h/mydb?tls=true"')"
 check "and its first host" "mongo-0.acme.invalid 27018" \
@@ -70,7 +73,7 @@ check "env_set appends what is not there" "NEW=appended" "$(tail -n1 "${WORK}/se
 check "env_set keeps the file's mode" "600" "$(mode_of "${WORK}/set.env")"
 check "env_set touches nothing else" "KEEP=1" "$(head -n1 "${WORK}/set.env")"
 
-# env_rename: SWAGGER_ENABLED, API_DOCS_ENABLED's name until 2.0.0.
+# env_rename: SWAGGER_ENABLED, API_DOCS_ENABLED's name in the previous version.
 printf 'KEEP=1\nSWAGGER_ENABLED=false\nAPI_DOCS_ENABLED=\n#SWAGGER_ENABLED=true\n' > "${WORK}/rename.env"
 chmod 600 "${WORK}/rename.env"
 lib /dev/null "env_rename '${WORK}/rename.env' SWAGGER_ENABLED API_DOCS_ENABLED" >/dev/null
@@ -101,7 +104,7 @@ check "no configuration yet means the default: bundled" "bundled" \
   "$(lib "${WORK}/none.env" 'bundled_postgres_enabled && echo bundled || echo external')"
 check "the profile decides once it is set" "external" \
   "$(lib "${WORK}/ext-unfinished.env" 'bundled_postgres_enabled && echo bundled || echo external')"
-printf 'TASKSENSE_VERSION=2.0.0\nDATABASE_URL=postgres://u:p@pg.acme.invalid/tasks\n' > "${WORK}/noprofiles.env"
+printf 'TASKSENSE_VERSION=1.1.0\nDATABASE_URL=postgres://u:p@pg.acme.invalid/tasks\n' > "${WORK}/noprofiles.env"
 check "a file without COMPOSE_PROFILES: DATABASE_URL decides" "external" \
   "$(lib "${WORK}/noprofiles.env" 'bundled_postgres_enabled && echo bundled || echo external')"
 check "and the database is the URL's" "tasks" "$(lib "${WORK}/noprofiles.env" 'pg_db_name')"
@@ -122,8 +125,36 @@ check "and says when a migration stopped half-way" "13-dirty" \
   "$(lib "${SANDBOX}/compose/.env" 'detect_runtime; schema_version')"
 rm -f "${FAKE_LOG}.schema"
 
-# ── a 1.x configuration ──────────────────────────────────────────────────────
-printf '\n  a configuration copied from 1.x\n'
+# ── a configuration of the previous version ──────────────────────────────────
+# Both lines number their releases 1.1.x: the data store decides, never the
+# version (env_is_v1).
+printf '\n  the previous version, told by its data store\n'
+
+is_v1() { lib "$1" 'env_is_v1 && echo previous || echo new'; }
+v1file() {  # v1file <name> <lines…> — a configuration as the previous version's files left it
+  local f="${WORK}/$1"; shift
+  printf '%s\n' "$@" > "${f}"; printf '%s' "${f}"
+}
+check "1.1.6 with the bundled MongoDB (bundled-mongo): previous" "previous" \
+  "$(is_v1 "$(v1file b.env TASKSENSE_VERSION=1.1.6 COMPOSE_PROFILES=bundled-mongo,jira-sync MONGO_USER=tasksense MONGO_PASSWORD=abc MONGODB_DB=tasksense)")"
+check "1.1.6 with its own MongoDB (MONGODB_URI), no PostgreSQL: previous" "previous" \
+  "$(is_v1 "$(v1file e.env TASKSENSE_VERSION=1.1.6 COMPOSE_PROFILES=jira-sync 'MONGODB_URI=mongodb://u:p@mongo.acme.invalid/?authSource=admin' MONGODB_DB=tasksense)")"
+check "… and a DATABASE_URL added ahead of the upgrade: still previous" "previous" \
+  "$(is_v1 "$(v1file ed.env TASKSENSE_VERSION=1.1.6 COMPOSE_PROFILES=jira-sync 'MONGODB_URI=mongodb://u:p@mongo.acme.invalid/' 'DATABASE_URL=postgres://u:p@pg.acme.invalid/tasksense' SWAGGER_ENABLED=false)")"
+check "the previous version's image alone: previous" "previous" \
+  "$(is_v1 "$(v1file i.env TASKSENSE_VERSION=1.1.4 TASKSENSE_IMAGE=ghcr.io/yurdtech/tasksense 'DATABASE_URL=postgres://u:p@pg.acme.invalid/tasksense')")"
+fixture_env "${WORK}/go.env"
+check "this repository's .env.example ($(example_version), bundled-postgres): new" "new" "$(is_v1 "${WORK}/go.env")"
+fixture_env "${WORK}/go116.env" "TASKSENSE_VERSION=1.1.6"
+check "the same at 1.1.6 — the number does not decide: new" "new" "$(is_v1 "${WORK}/go116.env")"
+fixture_env "${WORK}/go-import.env" "COMPOSE_PROFILES=jira-sync" "POSTGRES_PASSWORD=" \
+  "DATABASE_URL=postgres://u:p@pg.acme.invalid/tasksense" "MONGODB_URI=mongodb://u:p@mongo.acme.invalid/"
+check "your own PostgreSQL plus MONGODB_URI for import-v1.sh: new" "new" "$(is_v1 "${WORK}/go-import.env")"
+conv="$(v1file conv.env TASKSENSE_VERSION=1.1.0 COMPOSE_PROFILES=jira-sync 'MONGODB_URI=mongodb://u:p@mongo.acme.invalid/' 'DATABASE_URL=postgres://u:p@pg.acme.invalid/tasksense' '' '# ── Converted from 1.1.6 on 20261205-120000Z (scripts/upgrade.sh --from-v1) ──')"
+check "a configuration upgrade.sh --from-v1 converted (MONGO_* kept): new" "new" "$(is_v1 "${conv}")"
+check "no configuration at all: not the previous version's" "new" "$(is_v1 "${WORK}/none.env")"
+
+printf '\n  a configuration of the previous version is refused\n'
 
 printf 'TASKSENSE_VERSION=1.1.6\nCOMPOSE_PROFILES=bundled-mongo,jira-sync\nMONGO_USER=tasksense\nMONGO_PASSWORD=abc\n' > "${SANDBOX}/compose/.env"
 chmod 600 "${SANDBOX}/compose/.env"
@@ -131,14 +162,15 @@ before="$(cat "${SANDBOX}/compose/.env")"
 out="$(lib "${SANDBOX}/compose/.env" 'migrate_legacy_env; echo carried-on')"
 check "is recognised" "yes" "$(lib "${SANDBOX}/compose/.env" 'env_is_v1 && echo yes || echo no')"
 contains "is refused, naming the version" "is a TaskSense 1.1.6 configuration" "${out}"
-contains "with the command that upgrades it" "./scripts/upgrade.sh 2.0.0 --from-v1" "${out}"
+contains "as the previous version's" "configuration of the previous version (Node.js + MongoDB)" "${out}"
+contains "with the command that upgrades it" "./scripts/upgrade.sh $(example_version) --from-v1" "${out}"
 lacks "and nothing carries on past it" "carried-on" "${out}"
 check "the file is not touched" "${before}" "$(cat "${SANDBOX}/compose/.env")"
 check "upgrade.sh's own way through (ALLOW_V1_ENV=1)" "carried-on" \
   "$(ALLOW_V1_ENV=1 lib "${SANDBOX}/compose/.env" 'migrate_legacy_env; echo carried-on')"
 fixture_env "${SANDBOX}/compose/.env"
 before="$(cat "${SANDBOX}/compose/.env")"
-check "a 2.0 configuration passes" "carried-on" "$(lib "${SANDBOX}/compose/.env" 'migrate_legacy_env; echo carried-on')"
+check "a configuration of TaskSense $(example_version) passes" "carried-on" "$(lib "${SANDBOX}/compose/.env" 'migrate_legacy_env; echo carried-on')"
 check "and is never touched" "${before}" "$(cat "${SANDBOX}/compose/.env")"
 
 # ── PostgreSQL credentials: environment, never argv ──────────────────────────
@@ -165,7 +197,7 @@ check "or your own, with an encoded password decoded" \
   "postgres://ts@pg.acme.invalid:5432/tasks?sslmode=require p@ss" \
   "$(libv1 "${WORK}/import-own.env" 'v1_target_url; printf "%s %s" "$PG_IMPORT_URL" "$PG_IMPORT_PASSWORD"')"
 
-# ── the in-container credential file (the 1.x backup) ────────────────────────
+# ── the in-container credential file (the previous version's backup) ─────────
 out="$(TS_MONGO_URI="mongodb://u:it's%2Fpw@h/" sh -c "$(lib /dev/null 'printf "%s" "$MONGO_CFG_FROM_URI"')"'
 cat "$CFG"; ls -l "$CFG" | cut -c1-10' 2>&1)"
 contains "the URI lands in a tools config, quotes doubled" "uri: 'mongodb://u:it''s%2Fpw@h/'" "${out}"

@@ -8,7 +8,7 @@
 #
 #   DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/…
 #
-# 1.x learned what happens otherwise: its wizard generated the database
+# The previous version learned what happens otherwise: its wizard generated the database
 # password with `openssl rand -base64 24`, and base64 emits `+`, `/` and `=`. A
 # URL reads `/` as structure, so the driver refused the whole string before
 # opening a socket. Two in three generated passwords contained one, so most

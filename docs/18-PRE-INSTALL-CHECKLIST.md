@@ -12,8 +12,9 @@ the install itself then takes an afternoon.
 Section 12 is the **deployment profile**: the values to agree in the
 kick-off meeting, and the questions still open.
 
-Applies to TaskSense **2.0.0** or later. Upgrading a 1.x installation? Read
-[08-UPGRADE › Upgrading from 1.x to 2.0](08-UPGRADE.md#upgrading-from-1x-to-20)
+Applies to TaskSense **1.1.0** or later. Upgrading an installation of the
+previous version (Node.js + MongoDB)? Read
+[08-UPGRADE › Upgrading from the previous version](08-UPGRADE.md#upgrading-from-the-previous-version)
 first, and section 7a below.
 
 ---
@@ -26,8 +27,8 @@ first, and section 7a below.
 | Database | Bundled PostgreSQL 17 (Compose only) · your own PostgreSQL 17 | For production, your own, with a standby ([16](16-EXTERNAL-DATABASES.md)). Bundled is fine for a pilot and small installations. Helm bundles none. |
 | API processes | One · several, 2–20 (no Redis; Helm: `ReadWriteMany` storage or attachments in object storage) | One up to profile L; several from XL ([11-SIZING](11-SIZING.md), [15](15-SCALING-AND-HA.md)). |
 | Software delivery | Pull from `ghcr.io` · mirror into Harbor/Nexus · offline bundle | [13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md) |
-| Coming from 1.x | A: in place · B: side by side · C: fresh install + Jira re-sync | [08-UPGRADE › Which way](08-UPGRADE.md#which-way-a-b-or-c). An installation that uses the service desk, ITSM or ITAM stays on 1.x for now ([what is not in 2.0](08-UPGRADE.md#what-is-not-in-20)). |
-| Jira | Two-way sync and migrations over the API · none | Being ported to 2.x; the release notes of your 2.x version say what is there. The Jira site-backup (`entities.xml`) import is not yet available in 2.0.0. |
+| Coming from the previous version | A: in place · B: side by side · C: fresh install + Jira re-sync | [08-UPGRADE › Which way](08-UPGRADE.md#which-way-a-b-or-c). An installation that uses the service desk, ITSM or ITAM stays on the previous version for now ([what is not in TaskSense 1.1.0](08-UPGRADE.md#what-is-not-in-tasksense-110)). |
+| Jira | Two-way sync and migrations over the API · none | Being ported; the release notes of your version say what is there. The Jira site-backup (`entities.xml`) import is not yet available in 1.1.0. |
 | AI features | Off · internal model gateway | Off unless a pilot is approved. Tool-using execution is not available in any case. |
 
 - [ ] Platform agreed
@@ -67,7 +68,7 @@ place of the application on `BIND_ADDRESS:HTTP_PORT`.
 | O1 | Domain controllers (every domain configured) | 636/tcp (LDAPS) | Directory sign-in | If LDAP |
 | O2 | OIDC identity provider | 443/tcp | Discovery, token, userinfo (server-to-server) | If OIDC |
 | O3 | Your PostgreSQL endpoint — the primary, or the address your failover keeps pointing at it (VIP, DNS name, PgBouncer in session mode) | 5432/tcp (or yours) | The database | Own PostgreSQL |
-| O3a | **Every** member of the 1.x MongoDB replica set | 27017/tcp (or yours) | The upgrade import from 1.x — read only, during the upgrade window | Upgrade from 1.x with your own MongoDB |
+| O3a | **Every** member of the previous version's MongoDB replica set | 27017/tcp (or yours) | The upgrade import from the previous version (Node.js + MongoDB) — read only, during the upgrade window | Upgrade from the previous version with your own MongoDB |
 | O4 | SMTP relay | 25, 587 or 465/tcp | Notifications, invitations, password reset | If mail |
 | O5 | Object storage (S3 / MinIO / WebDAV) | 443/tcp | Attachments, if not on the volume | If used |
 | O6 | Internal model gateway | 443/tcp (or its port) | AI features | If AI pilot |
@@ -85,7 +86,7 @@ CIDRs (default-deny otherwise) and I1/I5 as the ingress-controller and
 monitoring namespaces. Redis is not needed: no rule for it.
 
 - [ ] Inbound rules raised
-- [ ] Outbound rules raised, including the PostgreSQL endpoint (and, for an upgrade, **every** 1.x MongoDB member)
+- [ ] Outbound rules raised, including the PostgreSQL endpoint (and, for an upgrade, **every** member of the previous version's MongoDB)
 - [ ] Rules tested from the TaskSense host before the window (`nc -vz <host> <port>`)
 
 ---
@@ -204,29 +205,32 @@ Compose, the DBA prepares:
 - [ ] The pooler, if any, confirmed to be in session mode
 - [ ] `max_connections` covers the [budget](16-EXTERNAL-DATABASES.md#the-connection-budget): API processes at most × (`DB_MAX_CONNS` + 7), plus the workers
 
-Redis is **not** needed. The Redis settings are kept exactly as in 1.x, but
-TaskSense 2.0 does not use Redis.
+Redis is **not** needed. The Redis settings are kept exactly as in the previous
+version, but TaskSense does not use Redis.
 
 ---
 
-## 7a. The 1.x MongoDB (upgrading from 1.x only)
+## 7a. The previous version's MongoDB (upgrading from it only)
 
-Skip for a new installation. An upgrade from 1.x copies the data from the 1.x
-MongoDB into PostgreSQL; the importer only reads MongoDB and never writes to
+Skip for a new installation. An upgrade from the previous version (Node.js +
+MongoDB) copies the data from its MongoDB into PostgreSQL; the importer only reads MongoDB and never writes to
 it ([08-UPGRADE › The import](08-UPGRADE.md#the-import)).
 
 | Item | Requirement / question |
 | --- | --- |
-| Which MongoDB | The bundled 1.x container (Compose: the `v1-mongo` profile starts it on the same `tasksense-mongo-data` volume — nothing to prepare) · your own replica set (`MONGODB_URI` from 1.x) |
+| Which MongoDB | The previous version's bundled container (Compose: the `v1-mongo` profile starts it on the same `tasksense-mongo-data` volume — nothing to prepare) · your own replica set (`MONGODB_URI` from the previous version) |
 | Network | From the TaskSense host or the import Job to **every** member (O3a), for the upgrade window |
-| Account | The 1.x application account works; the import needs only to read the 1.x database |
-| A 1.x backup | Taken by the upgrade first (`upgrade.sh`, or `upgrade.backupMongo` on Helm — that needs the 1.x backups PVC, else take your own) |
+| Account | The previous version's application account works; the import needs only to read its database |
+| A backup of the previous version | Taken by the upgrade first (`upgrade.sh`, or `upgrade.backupMongo` on Helm — that needs the previous version's backups PVC, else take your own) |
 | Rehearsal | A copy restored somewhere to rehearse on, and who reads the import's reports |
-| STORAGE_SECRET | The **same value as in 1.x** ([08](08-UPGRADE.md#storage_secret-carries-over)) |
+| STORAGE_SECRET | The **same value as in the previous version** ([08](08-UPGRADE.md#storage_secret-carries-over)) |
 
-- [ ] 1.x version is a 1.1.x release (from 1.0, go to 1.1.6 first)
-- [ ] The service desk, ITSM and ITAM are not in use (otherwise stay on 1.x for now)
-- [ ] The 1.x `STORAGE_SECRET` located in the vault
+- [ ] The previous version is on a 1.1.x release, best its last one, 1.1.6 (from
+      1.0, go to 1.1.6 first with its own deployment files). 1.1.6 → TaskSense
+      1.1.0 is a supported upgrade although the number is lower.
+- [ ] The service desk, ITSM and ITAM are not in use (otherwise stay on the
+      previous version for now)
+- [ ] The previous version's `STORAGE_SECRET` located in the vault
 - [ ] Rehearsal scheduled
 
 ---
@@ -242,7 +246,7 @@ it ([08-UPGRADE › The import](08-UPGRADE.md#the-import)).
 | Data volume (Kubernetes, several API pods) | `ReadWriteMany` storage class ______ — or attachments in object storage |
 | Docker data root (`/var/lib/docker`) on its own volume | ____ GB = images + attachments + PostgreSQL (bundled) + backups kept on the host |
 | PostgreSQL (own) | small / medium / large — vCPU ____ · RAM ____ GB · disk ____ GB SSD |
-| Upgrade from 1.x | room for the 1.x backup the upgrade takes, and for the 1.x MongoDB volume kept until you remove it; import time measured on the rehearsal: ____ |
+| Upgrade from the previous version | room for its backup the upgrade takes, and for its MongoDB volume kept until you remove it; import time measured on the rehearsal: ____ |
 | Jira sync worker (on by default) | the size of an API process (a limit of 1–2 GiB) — or turn it off |
 | Attachments growth | ____ GB/year — or object storage |
 
@@ -274,7 +278,7 @@ it ([08-UPGRADE › The import](08-UPGRADE.md#the-import)).
 | Path | You prepare |
 | --- | --- |
 | Direct pull | Outbound O14 during windows; Docker daemon proxy if used |
-| Harbor / Nexus mirror | A project/repository; a robot account for pushes; pulls from the TaskSense host (O13); image scanning policy. Mirror `postgres` too (and `mongo` for an upgrade from 1.x) |
+| Harbor / Nexus mirror | A project/repository; a robot account for pushes; pulls from the TaskSense host (O13); image scanning policy. Mirror `postgres` too (and `mongo` for an upgrade from the previous version) |
 | Offline bundle | A transfer process into the secure zone; `cosign` and `oras` on the internet-side machine |
 
 In every case:
@@ -296,7 +300,7 @@ In every case:
 | LDAP service account, groups | | | | **R** | | | C | |
 | OIDC client, MFA policy | | | | **R** | | A | | |
 | PostgreSQL database, account, extensions, session-mode pooling, TLS, standby, backups | | | | | **R** | | | advises |
-| 1.x MongoDB access for the upgrade import | | R | | | **R** | | C | advises |
+| The previous version's MongoDB access for the upgrade import | | R | | | **R** | | C | advises |
 | Registry token, licence key | | | | | | | C | **R** |
 | `.env` / values, install, first admin | C | | | | | | **R** | supports |
 | Backups, restore rehearsal | **R** | | | | R | A | C | supports |
@@ -317,8 +321,8 @@ To agree in the kick-off meeting. The right-hand column is for your values.
 | Parameter | Options / default | Our recommendation | Your value |
 | --- | --- | --- | --- |
 | Deployment model | Compose (one Linux VM) · Helm (OpenShift / Kubernetes) | Compose for the pilot; OpenShift if you standardise on it | ☐ Compose ☐ Helm — host / cluster: ______ |
-| Version | `TASKSENSE_VERSION` ≥ 2.0.0 | The current 2.0.x | version ____ · commit ______ |
-| Coming from 1.x | A in place · B side by side · C fresh + Jira re-sync; service desk / ITSM / ITAM in use → stay on 1.x | A, after a rehearsal | ☐ new install ☐ A ☐ B ☐ C · rehearsal date: ______ |
+| Version | `TASKSENSE_VERSION` ≥ 1.1.0 | The current release | version ____ · commit ______ |
+| Coming from the previous version | A in place · B side by side · C fresh + Jira re-sync; service desk / ITSM / ITAM in use → stay on the previous version | A, after a rehearsal | ☐ new install ☐ A ☐ B ☐ C · rehearsal date: ______ |
 | PostgreSQL | Bundled `postgres:17-alpine` (Compose) · your own (17, TLS + CA, own account, session-mode connections) | Your own with a standby, TLS, disk encryption | ☐ bundled ☐ own: endpoint ______ · TLS ☐ · standby ☐ · disk encryption ☐ |
 | TLS termination and address | Reverse proxy (nginx / HAProxy / F5) or Route / Ingress; issuing CA; `APP_URL` | | proxy: ______ · CA: ______ · `https://______` |
 | Sign-in | LDAP directories (one or more forests, group → role); OIDC (Keycloak / AD FS / Entra, MFA at the IdP); local break-glass admin; registration closed | LDAPS + OIDC for MFA, break-glass local admin | directories: ______ · LDAPS ☐ · OIDC: ______ · registration off ☐ · break-glass ☐ |
@@ -331,7 +335,7 @@ To agree in the kick-off meeting. The right-hand column is for your values.
 | E-mail | SMTP relay (host, port, TLS, CA), `EMAIL_FROM`; or in-app only | Relay with STARTTLS | relay: ______ · port __ · ☐ STARTTLS ☐ 465 |
 | Attachments | Local volume (default) · S3 / MinIO · WebDAV; size limit; an internal store's host in `EGRESS_ALLOWLIST` | Volume for the pilot; object storage for production | ☐ volume ☐ store: ______ · allowlisted ☐ · limit __ MB |
 | Integrations | Inbound mail, outgoing webhooks (SIEM), `EGRESS_ALLOWLIST` | Only what is used; allowlist minimal | mail: ______ · allowlist: ______ |
-| Jira | Two-way sync and migrations over the API — being ported to 2.x; check the release notes of your version. A sync account and API token, the projects to bind, whether Jira may call the webhook path (I8) | A dedicated Jira account; webhook on | site: ______ · account: ______ · projects: ______ · webhook ☐ |
+| Jira | Two-way sync and migrations over the API — being ported; check the release notes of your version. A sync account and API token, the projects to bind, whether Jira may call the webhook path (I8) | A dedicated Jira account; webhook on | site: ______ · account: ______ · projects: ______ · webhook ☐ |
 | Jira sync worker | On (default: `jira-sync` profile with `JIRA_SYNC_RUNNER=external`; Helm `jiraSync.enabled: true`) · off (the API runs the sync) | On; off only on a host with no room, or on `ReadWriteOncePod` storage | ☐ on ☐ off |
 | Monitoring | `METRICS_ENABLED` + `METRICS_TOKEN`; Prometheus; alert rules (`examples/prometheus-alerts.yaml`); a PostgreSQL exporter | On | scrape: ______ · alert channel: ______ |
 | Logging / SIEM | Container logs → SIEM; audit export or webhook; retention | JSON logs; audit via webhook or periodic export | SIEM: ______ · retention __ days · audit export: ______ |
@@ -353,9 +357,10 @@ To agree in the kick-off meeting. The right-hand column is for your values.
    session mode? Is the bundled PostgreSQL acceptable for the pilot only?
 2. **Users.** How many accounts, and how many concurrently active? This decides
    the sizing profile.
-3. **Coming from 1.x.** Which way — in place, side by side or a fresh install
-   with a Jira re-sync? Are the service desk, ITSM or ITAM in use (then the
-   installation stays on 1.x until a later 2.x release)? When is the
+3. **Coming from the previous version (Node.js + MongoDB).** Which way — in
+   place, side by side or a fresh install with a Jira re-sync? Are the service
+   desk, ITSM or ITAM in use (then the installation stays on the previous
+   version until a later release)? When is the
    rehearsal, and who reads the import's reports?
 4. **AI.** Is there an internal model gateway (vLLM / Ollama / LiteLLM), which
    models, an OpenAI-compatible endpoint? Is egress to a cloud provider ruled
@@ -367,8 +372,8 @@ To agree in the kick-off meeting. The right-hand column is for your values.
 7. **Audit.** Required retention; which events must reach the SIEM (sign-ins,
    permission changes, agent runs)?
 8. **Jira.** Is the two-way sync or a migration over the API needed, and is it
-   in the 2.x version you install? The site-backup import is not yet available
-   in 2.0.0.
+   in the version you install? The site-backup import is not yet available in
+   1.1.0.
 9. **Sessions and passwords.** Your standard for session lifetime and local
    password policy; must directory deactivation cut existing sessions
    immediately (today: at session expiry)?

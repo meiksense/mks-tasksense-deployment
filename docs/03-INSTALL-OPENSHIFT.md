@@ -9,7 +9,7 @@ Requires OpenShift 4.12 or newer (Kubernetes 1.25) and Helm 3.14+. Nothing
 cluster-scoped is installed: no SCC, no CRD, no ClusterRole — a namespace admin
 can install it.
 
-Upgrading a 1.x release in place follows
+Upgrading a release of the previous version (Node.js + MongoDB) in place follows
 [08-UPGRADE › In place on Kubernetes and OpenShift](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift),
 with `oc` for `kubectl` and the overlay below in front of your values file.
 
@@ -95,7 +95,7 @@ The overlay goes **before** your file — with several `-f`, the later file wins
 and yours must:
 
 ```bash
-helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 2.0.0 \
+helm install tasksense oci://ghcr.io/meiksense/charts/tasksense --version 1.1.0 \
   -n tasksense \
   -f helm/tasksense/values-openshift.yaml \
   -f my-values.yaml \
@@ -110,7 +110,7 @@ instead of OCI: replace the chart reference with `./helm/tasksense` and drop
 Expected: `STATUS: deployed` and NOTES beginning
 
 ```
-TaskSense 2.0.0 — chart 2.0.0, release tasksense (revision 1) in tasksense.
+TaskSense 1.1.0 — chart 1.1.0, release tasksense (revision 1) in tasksense.
   ...
 ```
 

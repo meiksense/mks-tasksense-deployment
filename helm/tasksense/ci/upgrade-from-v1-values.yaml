@@ -1,6 +1,7 @@
-# CI: the in-place upgrade from 1.x — a 1.x values file (its mongodbUri and
-# Mongo pool settings left in it) plus what 2.0 needs: databaseUrl,
-# upgrade.fromV1, 1.x's backups claim for the mongodump, the import.
+# CI: the in-place upgrade from the previous version (Node.js + MongoDB) — its
+# values file (its mongodbUri and Mongo pool settings left in it) plus what
+# TaskSense 1.1.0 needs: databaseUrl, upgrade.fromV1, its backups claim for the
+# mongodump, the import.
 appUrl: https://tasksense.corp.internal
 databaseUrl: postgres://tasksense:0123456789abcdef@pg-rw.postgres.svc:5432/tasksense?sslmode=require
 mongodbUri: mongodb://tasksense:0123456789abcdef@mongo-0.mongo:27017/?authSource=admin

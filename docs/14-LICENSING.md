@@ -1,13 +1,14 @@
 # Licensing
 
 What a licence key is, what it changes, and what happens when it lapses.
-Applies to **TaskSense 2.0.0** and later; nothing here changed from 1.x.
+Applies to **TaskSense 1.1.0** and later; nothing here changed from the
+previous version (Node.js + MongoDB).
 
 The short version: it is one line in your configuration, it is checked on your
 own hardware, and **nothing about it can stop you reaching your data**.
 
-**Upgrading from 1.x:** keep the same `LICENSE_KEY` line. 2.0 reads the same
-key, verified the same way; there is nothing to request or re-issue.
+**Upgrading from the previous version:** keep the same `LICENSE_KEY` line.
+TaskSense 1.1.0 reads the same key, verified the same way; there is nothing to request or re-issue.
 
 ---
 

@@ -15,7 +15,7 @@
 # Offline, no daemon, bash 3.2 or newer. Each case runs in a fresh sandbox copy
 # of the repository; preflight is replaced there by a stub that passes, because
 # its own suite (tests/preflight-checks.sh) covers it and the host running this
-# should not decide whether an upgrade test passes. The upgrade from 1.x has its
+# should not decide whether an upgrade test passes. The upgrade from the previous version has its
 # own suite, tests/upgrade-v1.sh.
 
 # shellcheck disable=SC2016,SC2012  # the single-quoted snippets run in another shell; backups are listed by our own names
@@ -80,7 +80,7 @@ fresh
 export FAKE_RUNNING="tasksense-worker tasksense-mongo"
 "${SANDBOX}/scripts/install.sh" >/dev/null 2>&1
 before "a worker whose profile was switched off is stopped" "^stop -t 45 tasksense-worker" " up -d$"
-before "and 1.x's MongoDB, which runs only for an import" "^stop -t 45 tasksense-mongo" " up -d$"
+before "and the previous version's MongoDB, which runs only for an import" "^stop -t 45 tasksense-mongo" " up -d$"
 
 fresh "POSTGRES_PASSWORD="
 out="$("${SANDBOX}/scripts/install.sh" 2>&1)"; rc=$?
@@ -217,15 +217,16 @@ out="$("${SANDBOX}/scripts/restore.sh" "${A}" --yes 2>&1)"; rc=$?
 check "a backup from a newer version is refused" "1" "${rc}"
 contains "with the way forward" "Upgrade first, then restore" "${out}"
 
-# A 1.x archive (a mongodump) restores into 1.x only.
+# An archive of the previous version (a mongodump) restores into that version
+# only — told by its contents, not by its 1.1.6.
 mkdir -p "${WORK}/v1-archive"
 printf 'dump' > "${WORK}/v1-archive/mongodb.archive.gz"
 printf '{\n  "version": "1.1.6",\n  "dbMode": "bundled"\n}\n' > "${WORK}/v1-archive/manifest.json"
 tar czf "${SANDBOX}/backups/tasksense-pre-v2-20261201-000000Z.tar.gz" -C "${WORK}/v1-archive" .
 : > "${FAKE_LOG}"
 out="$("${SANDBOX}/scripts/restore.sh" "${SANDBOX}/backups/tasksense-pre-v2-20261201-000000Z.tar.gz" --yes 2>&1)"; rc=$?
-check "a 1.x archive is refused" "1" "${rc}"
-contains "saying it restores into 1.x only" "it restores into 1.x only" "${out}"
+check "an archive of the previous version is refused" "1" "${rc}"
+contains "saying it restores into that version only" "an archive of the previous version (Node.js + MongoDB); it restores into that version only" "${out}"
 check "before anything was stopped" "0" "$(grep -c '^stop' "${FAKE_LOG}" || true)"
 
 fresh "${OWN[@]}"
@@ -242,7 +243,7 @@ lacks "external: the password is in no command line" "Sup3rS3cret" "$(docker_cal
 printf '\n  upgrade\n'
 
 fresh
-out="$("${SANDBOX}/scripts/upgrade.sh" 1.9.0 2>&1)"; rc=$?
+out="$("${SANDBOX}/scripts/upgrade.sh" 1.0.9 2>&1)"; rc=$?
 check "a lower version is refused" "1" "${rc}"
 contains "and pointed at rollback.sh" "that is a rollback, not an upgrade" "${out}"
 out="$("${SANDBOX}/scripts/upgrade.sh" "${CUR}" 2>&1)"; rc=$?
@@ -250,8 +251,8 @@ check "the same version is refused" "1" "${rc}"
 out="$("${SANDBOX}/scripts/upgrade.sh" next 2>&1)"; rc=$?
 check "a non-version is refused" "1" "${rc}"
 out="$("${SANDBOX}/scripts/upgrade.sh" "${NEXT}" --from-v1 2>&1)"; rc=$?
-check "--from-v1 on a 2.x configuration is refused" "1" "${rc}"
-contains "saying what it is for" "--from-v1 is for a 1.x configuration" "${out}"
+check "--from-v1 on a configuration of this version is refused" "1" "${rc}"
+contains "saying what it is for" "--from-v1 is for a configuration of the previous version (MongoDB)" "${out}"
 check "and none of them changed anything" "${CUR}" "$(envv TASKSENSE_VERSION)"
 
 fresh
@@ -370,9 +371,9 @@ check "no recorded backup: refused" "1" "${rc}"
 contains "with both ways forward named" "--app-only" "${out}"
 
 fresh
-out="$("${SANDBOX}/scripts/rollback.sh" 1.1.6 --app-only --yes 2>&1)"; rc=$?
-check "back to 1.x without an upgrade from it recorded: refused" "1" "${rc}"
-contains "because 1.x runs on MongoDB, from its own files" "it runs on MongoDB" "${out}"
+out="$("${SANDBOX}/scripts/rollback.sh" 1.0.9 --app-only --yes 2>&1)"; rc=$?
+check "back to a version below 1.1.0 without an upgrade from it recorded: refused" "1" "${rc}"
+contains "because only the previous version had one, and it runs on MongoDB, from its own files" "is a release of the previous version: it runs on MongoDB" "${out}"
 
 out="$("${SANDBOX}/scripts/rollback.sh" "${NEXT}" --app-only --yes 2>&1)"; rc=$?
 check "a newer version is not a rollback" "1" "${rc}"

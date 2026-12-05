@@ -3,20 +3,20 @@
 # Builds the offline bundle for a Helm install in a network that cannot reach
 # ghcr.io: the chart package, every image the chart references (the TaskSense
 # image and the postgres image the backup Jobs run pg_dump from — plus, for the
-# upgrade from 1.x, the mongo image its mongodump Job uses), the OpenShift
+# upgrade from the previous version, the mongo image its mongodump Job uses), the OpenShift
 # overlay, the loader, a manifest with image digests, and SHA-256 checksums of
 # all of it.
 #
-#   scripts/helm-airgap-bundle.sh [--version 2.0.0] [--platform linux/amd64] [-o dist]
+#   scripts/helm-airgap-bundle.sh [--version 1.1.0] [--platform linux/amd64] [-o dist]
 #
 #   --version <v>         TaskSense version to bundle (default: the chart's appVersion)
 #   --chart-version <v>   chart version to stamp into the package (default: Chart.yaml)
 #   --from-oci            pull the published chart (oci://ghcr.io/meiksense/charts/tasksense)
 #                         instead of packaging ./helm/tasksense
 #   --backup-image <ref>  pg_dump image (default: backup.image in values.yaml, postgres:17-alpine)
-#   --with-v1-tools       also the image of the 1.x backup Job (default: upgrade.mongoImage
-#                         in values.yaml, mongo:7) — only for `helm upgrade` of a 1.x
-#                         release with upgrade.fromV1=true (docs/08-UPGRADE.md)
+#   --with-v1-tools       also the image of the previous version's backup Job (default:
+#                         upgrade.mongoImage in values.yaml, mongo:7) — only for `helm upgrade`
+#                         of a release of the previous version with upgrade.fromV1=true (docs/08-UPGRADE.md)
 #   --mongo-image <ref>   that image, explicitly (implies --with-v1-tools)
 #   --platform <p>        image platform (default linux/amd64 — what the cluster nodes run)
 #   -o, --out <dir>       where the bundle goes (default ./dist)
@@ -108,7 +108,7 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 mkdir -p "${OUT_DIR}"
 
-step "TaskSense ${VERSION}, chart ${CHART_VERSION}, platform ${PLATFORM}$([ "${WITH_V1}" = "1" ] && printf ', with the 1.x upgrade tools')"
+step "TaskSense ${VERSION}, chart ${CHART_VERSION}, platform ${PLATFORM}$([ "${WITH_V1}" = "1" ] && printf ', with the tools for the upgrade from the previous version')"
 
 # ── chart ────────────────────────────────────────────────────────────────────
 
@@ -184,6 +184,6 @@ cat <<EOF
 
 EOF
 if [ "${WITH_V1}" = "0" ]; then
-  printf '  Upgrading a 1.x release in place? Build it again with --with-v1-tools:\n'
-  printf '  the 1.x backup Job runs from the mongo image (docs/08-UPGRADE.md).\n\n'
+  printf '  Upgrading a release of the previous version in place? Build it again with\n'
+  printf '  --with-v1-tools: its backup Job runs from the mongo image (docs/08-UPGRADE.md).\n\n'
 fi

@@ -1,12 +1,12 @@
 # CI: every optional feature at once — operator-managed Secret, air-gap
 # registry + digest-pinned postgres, worker on RWX, backups with pre-upgrade dump,
-# Ingress (two hosts, the chart 1.0 host form, cert-manager), NetworkPolicy,
+# Ingress (two hosts, the previous version's chart 1.0 host form, cert-manager), NetworkPolicy,
 # metrics + ServiceMonitor, CA from an existing ConfigMap + client cert Secret,
 # extra volumes/env, OIDC + SMTP, pull credentials rendered by the chart.
 global:
   imageRegistry: harbor.corp.internal
 image:
-  tag: 2.0.0
+  tag: 1.1.0
 imagePullSecrets:
   - harbor-pull
 imageCredentials:

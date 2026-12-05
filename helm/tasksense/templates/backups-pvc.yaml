@@ -1,9 +1,9 @@
 {{- include "tasksense.validate" . -}}
 {{- if and .Values.backup.enabled (not .Values.backup.persistence.existingClaim) }}
 # pg_dump archives — nightly (pgdump-*.dump) and before each upgrade
-# (pre-upgrade-*.dump), each with a .json manifest; after an upgrade from 1.x
-# also 1.x's dumps (mongodump-*, pre-upgrade-*.archive.gz, pre-v2-mongodump-*),
-# kept for a rollback to 1.x and never rotated by 2.0.
+# (pre-upgrade-*.dump), each with a .json manifest; after an upgrade from the
+# previous version also its dumps (mongodump-*, pre-upgrade-*.archive.gz,
+# pre-v2-mongodump-*), kept for a rollback to it and never rotated here.
 # Its own claim, mounted only by the backup Jobs: a dump on the same volume as
 # the data it protects goes down with it.
 apiVersion: v1

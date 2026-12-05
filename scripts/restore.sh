@@ -24,7 +24,8 @@
 # where it matters (STORAGE_SECRET), it is saved beside the backups for you to
 # reconcile, and the restore says so.
 #
-# Archives of 1.x (a mongodump) are refused: they restore into 1.x only.
+# Archives of the previous version (a mongodump) are refused — told by their
+# contents, never by the version number: they restore into that version only.
 
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -77,9 +78,9 @@ BACKUP_VERSION="$(manifest_value version)"; BACKUP_VERSION="${BACKUP_VERSION:-un
 BACKUP_DATE="$(manifest_value createdAt)"; BACKUP_DATE="${BACKUP_DATE:-unknown}"
 SRC_DB="$(manifest_value database)"; SRC_DB="${SRC_DB:-tasksense}"
 if [ -f "${STAGE}/mongodb.archive.gz" ] || [ "$(manifest_value engine)" != "postgresql" ]; then
-  die "${ARCHIVE} is a TaskSense ${BACKUP_VERSION} backup (MongoDB) — it restores into 1.x only" \
-      "To go back to 1.x with it: ./scripts/rollback.sh (after an upgrade from 1.x), or 1.x's own restore.sh." \
-      "To bring 1.x data into 2.0: ./scripts/upgrade.sh 2.0.0 --from-v1, or ./scripts/import-v1.sh. docs/08-UPGRADE.md"
+  die "${ARCHIVE} is a TaskSense ${BACKUP_VERSION} backup (MongoDB) — an archive of the previous version (Node.js + MongoDB); it restores into that version only" \
+      "To go back to the previous version with it: ./scripts/rollback.sh (after an upgrade from it), or its own restore.sh." \
+      "To bring its data into this version: ./scripts/upgrade.sh $(release_version) --from-v1, or ./scripts/import-v1.sh. docs/08-UPGRADE.md"
 fi
 CONSISTENT="$(sed -n 's/.*"consistent": *\([a-z]*\).*/\1/p' "${STAGE}/manifest.json" 2>/dev/null | head -n1)"
 CURRENT_VERSION="$(env_value TASKSENSE_VERSION)"

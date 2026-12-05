@@ -13,7 +13,7 @@ metadata:
   name: {{ include "tasksense.suffixedName" (dict "root" $ "suffix" "sync") }}
   labels: {{- include "tasksense.labels" (dict "root" $ "component" "sync") | nindent 4 }}
 spec:
-  # Exactly one, as in 1.x.
+  # Exactly one, as in the previous version.
   replicas: 1
   revisionHistoryLimit: 5
   selector:
@@ -116,7 +116,7 @@ spec:
         {{- end }}
       {{- end }}
 ---
-# Cluster-internal: /live and /ready for checks from inside the cluster (2.0
+# Cluster-internal: /live and /ready for checks from inside the cluster (the
 # workers serve no /metrics; the API's /api/v1/metrics covers the installation).
 apiVersion: v1
 kind: Service
