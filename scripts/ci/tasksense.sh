@@ -4,8 +4,9 @@
 # TASKSENSE_URL is set — unset it (or delete the job) to switch it off.
 #
 #   scripts/ci/tasksense.sh move-release-task
-#     finds the release's task (the newest labelled release-<version>, filed by
-#     the application's release pipeline) and moves it to the status named
+#     moves the release's task — TASK_KEY when the published release names it
+#     (the application's release pipeline puts <!-- tasksense-task: KEY --> in
+#     the notes), else the newest labelled release-<version> — and moves it to the status named
 #     TASKSENSE_DONE_STATUS, through the workflow's own transition to it
 #
 # Environment:
@@ -14,6 +15,7 @@
 #   TASKSENSE_DONE_STATUS   the status (board column) to move it to, by name, e.g. Done
 #                           (variable; its id works too)
 #   VERSION                 the released version, e.g. 1.1.1
+#   TASK_KEY                the task's key, e.g. MEI-2234 (optional)
 set -euo pipefail
 
 fail() { echo "::error::tasksense: $*" >&2; exit 1; }
@@ -38,19 +40,24 @@ call() { # method path [json-body]
 case "${1:-}" in
   move-release-task)
     : "${TASKSENSE_DONE_STATUS:?TASKSENSE_DONE_STATUS variable (the column to move the task to) is not set}"
-    # The newest task with the label is this release's: a version released,
-    # withdrawn and released again leaves an older one behind.
-    tql="labels = \"release-${VERSION}\" ORDER BY created DESC"
-    found="$(call GET "/tasks?tql=$(jq -rn --arg v "${tql}" '$v | @uri')&limit=5")"
-    id="$(jq -r '(.items // .) | first | .id // empty' <<< "${found}")"
-    key="$(jq -r '(.items // .) | first | .key // empty' <<< "${found}")"
-    if [ -z "${id}" ]; then
-      echo "::warning::tasksense: no task labelled release-${VERSION} — nothing to move"
-      exit 0
-    fi
-    others="$(jq -r '(.items // .) | .[1:] | map(.key) | join(", ")' <<< "${found}")"
-    if [ -n "${others}" ]; then
-      echo "::warning::tasksense: more tasks are labelled release-${VERSION} (${others}); moving the newest, ${key}" >&2
+    if [ -n "${TASK_KEY:-}" ]; then
+      [[ "${TASK_KEY}" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || fail "TASK_KEY \"${TASK_KEY}\" is not a task key like MEI-2234"
+      key="${TASK_KEY}"
+    else
+      # The newest task with the label is this release's: a version released,
+      # withdrawn and released again leaves an older one behind.
+      tql="labels = \"release-${VERSION}\" ORDER BY created DESC"
+      found="$(call GET "/tasks?tql=$(jq -rn --arg v "${tql}" '$v | @uri')&limit=5")"
+      id="$(jq -r '(.items // .) | first | .id // empty' <<< "${found}")"
+      key="$(jq -r '(.items // .) | first | .key // empty' <<< "${found}")"
+      if [ -z "${id}" ]; then
+        echo "::warning::tasksense: no task labelled release-${VERSION} — nothing to move"
+        exit 0
+      fi
+      others="$(jq -r '(.items // .) | .[1:] | map(.key) | join(", ")' <<< "${found}")"
+      if [ -n "${others}" ]; then
+        echo "::warning::tasksense: more tasks are labelled release-${VERSION} (${others}); moving the newest, ${key}" >&2
+      fi
     fi
     # The Jira-compatible transitions name their target status, so the
     # variable can be the column's name, and the workflow's rules apply.
@@ -64,7 +71,7 @@ case "${1:-}" in
       fail "${key} has no transition to \"${want}\" from its status; it can go to: $(jq -r '[.transitions[].to.name] | join(", ")' <<< "${transitions}")"
     fi
     call POST "${jira}/issue/${key}/transitions" "$(jq -n --arg id "${tr}" '{transition: {id: $id}}')" > /dev/null
-    echo "${key:-${id}}"
+    echo "${key}"
     ;;
   *)
     fail "usage: tasksense.sh move-release-task"
