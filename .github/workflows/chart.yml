@@ -177,8 +177,15 @@ jobs:
         with:
           sparse-checkout: scripts/ci
       - name: Move the release task
+        env:
+          RELEASE_BODY: ${{ github.event.release.body }}
         run: |
           set -euo pipefail
+          # The application's release pipeline names its task in the notes:
+          # <!-- tasksense-task: KEY -->. Without it the label decides.
+          TASK_KEY="$(printf '%s\n' "${RELEASE_BODY}" | grep -oE 'tasksense-task: [A-Z][A-Z0-9]*-[0-9]+' | tail -n1 | cut -d' ' -f2 || true)"
+          export TASK_KEY
+          if [ -n "${TASK_KEY}" ]; then echo "task named by the release: ${TASK_KEY}"; else echo "the release names no task — finding it by its label"; fi
           key="$(scripts/ci/tasksense.sh move-release-task)"
           if [ -n "${key}" ]; then
             echo "TaskSense task **${key}** moved to the release board's next column." >> "$GITHUB_STEP_SUMMARY"
