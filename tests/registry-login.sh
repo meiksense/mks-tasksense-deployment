@@ -54,6 +54,7 @@ run_case() {
   python3 "${ROOT}/tests/helpers/pty-run.py" "${ROOT}" "$@"
 }
 # Single quotes: the `$` is part of the name.
+# shellcheck disable=SC2016  # the literal $ is the point of the test
 ROBOT='robot$example-corp'
 
 # ── 1. a credential is already stored ────────────────────────────────────────
@@ -92,6 +93,7 @@ out="$(run_case no "")"
 check "an empty username is refused, not sent" "no username given" "${out}"
 refute "and nothing signs in with it" "login registry.meiksense.com" "${out}"
 
+# shellcheck disable=SC2016  # a literal $ in the preset username
 out="$(REGISTRY_ACCOUNT='robot$preset-corp' run_case no "" some-token)"
 check "REGISTRY_ACCOUNT set beforehand is offered as the default" "Username [robot\$preset-corp]" "${out}"
 check "and Enter takes it, \$ and all" "login registry.meiksense.com -u robot\$preset-corp --password-stdin" "${out}"
