@@ -90,8 +90,9 @@ storageSecret: ""
 # directory, or register with the same address to set one.
 firstAdminEmail: ""
 
-# LICENSE_KEY — Ed25519-signed, verified offline. Without one, free-tier limits
-# apply. (Secret)
+# LICENSE_KEY — Ed25519-signed, verified offline. Optional: the licence is
+# normally pasted into Admin → Licence after the first sign-in, which wins over
+# this key. Without any licence, free-tier limits apply. (Secret)
 licenseKey: ""
 
 # A Secret you manage (Vault, sealed-secrets, external-secrets) instead of the

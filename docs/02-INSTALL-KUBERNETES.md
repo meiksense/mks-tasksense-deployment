@@ -142,7 +142,7 @@ your database backups and delete the file (`shred -u tasksense-secrets.env`).
 | `DATABASE_URL` | required | `postgres://user:password@host:5432/database?sslmode=verify-full&sslrootcert=/certs/<ca>.pem`. Percent-encode `/ : @ ? # [ ] %` in the password — a hex password (`openssl rand -hex 24`) needs none. The host is PostgreSQL itself, or PgBouncer in `session` mode — never transaction pooling ([16](16-EXTERNAL-DATABASES.md#connection-pooling-and-pgbouncer)) |
 | `STORAGE_SECRET` | required | ≥ 32 characters. Encrypts stored provider credentials. **Not recoverable** — back it up with the database. **Upgrading from the previous version: the same value as there** ([08](08-UPGRADE.md#storage_secret-carries-over)) |
 | `METRICS_TOKEN` | with `metrics.enabled` | Bearer token for `/api/v1/metrics` (`openssl rand -hex 32`) |
-| `LICENSE_KEY` | optional | Your licence ([14-LICENSING](14-LICENSING.md)) |
+| `LICENSE_KEY` | optional | Your licence, if you keep it in configuration. Otherwise paste it into Admin → Licence after the first sign-in, which wins over this key ([14-LICENSING](14-LICENSING.md)) |
 | `OIDC_CLIENT_SECRET` | with OIDC | [05-IDENTITY](05-IDENTITY.md) |
 | `SMTP_PASS` | with an authenticated relay | |
 

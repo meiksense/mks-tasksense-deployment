@@ -344,7 +344,7 @@ To agree in the kick-off meeting. The right-hand column is for your values.
 | API processes | 1 · 2–20 (no Redis; Helm: `ReadWriteMany` or object storage; Compose: one host, `replicas` profile) | 1 up to profile L; several from XL | ☐ 1 ☐ ____ · connection budget checked ☐ |
 | Upgrades | Stop–migrate–start (default) · rolling, Helm only, for releases marked rolling-safe | Stop–migrate–start in a change window | ☐ change window ☐ rolling where safe |
 | Registry / air-gap | `registry.meiksense.com` pull-only robot account · Harbor mirror · offline bundle; cosign | Harbor mirror | ☐ registry.meiksense.com ☐ Harbor: ______ ☐ offline · cosign ☐ |
-| Licence | `LICENSE_KEY`: organisation, seats, expiry | | seats __ · expiry ______ |
+| Licence | `tsl_…` key, installed in Admin → Licence after the first sign-in: organisation, seats, expiry | | seats __ · expiry ______ |
 | Support and SLA | Channel, response times (critical / high / medium), release cadence, vulnerability notice | | channel: ______ · SLA: ______ |
 | Pentest / audit | Your pentest environment and window; third-party report | | date: ______ · report: ☐ yes ☐ no |
 

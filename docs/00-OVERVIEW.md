@@ -141,10 +141,13 @@ internet.
 
 ## Licensing
 
-A signed `LICENSE_KEY` enables the licensed tier. It is **verified offline** with
-an Ed25519 signature: no activation server, no phone-home, no usage reporting.
-The key encodes your organisation, a seat count and an optional expiry. A key of the
-previous version keeps working in TaskSense 1.1.0.
+A signed licence enables the licensed tier. The first administrator pastes it
+into **Admin → Licence**, which shows what it says before it is applied; no
+configuration file and no restart (releases after 1.1.0 — 1.1.0 reads it from
+`LICENSE_KEY`, which later releases still honour). It is **verified offline**
+with an Ed25519 signature: no activation server, no phone-home, no usage
+reporting. The key encodes your organisation, a seat count and an optional
+expiry. A key of the previous version keeps working.
 
 Without a key the instance runs on free-tier limits: **10 accounts** and **500
 automation runs a month**. Everything else is the same software.

@@ -84,8 +84,9 @@ echo '<TOKEN>' | docker login registry.meiksense.com -u 'robot$example-corp' --p
 # 3. Create the configuration
 cp compose/.env.example compose/.env && chmod 600 compose/.env
 #    → edit compose/.env: APP_URL, CORS_ALLOWED_ORIGINS, FIRST_ADMIN_EMAIL,
-#      STORAGE_SECRET (openssl rand -base64 32), POSTGRES_PASSWORD (openssl rand -hex 24),
-#      LICENSE_KEY. The template already carries the recommended defaults
+#      STORAGE_SECRET (openssl rand -base64 32), POSTGRES_PASSWORD (openssl rand -hex 24).
+#      The licence is pasted into Admin → Licence after the first sign-in
+#      (docs/14-LICENSING.md). The template already carries the recommended defaults
 #      (SESSION_TTL_HOURS=12, API_DOCS_ENABLED=false, AGENT_EXECUTOR=off) — keep them.
 
 # 4. Check it before starting anything
@@ -126,9 +127,9 @@ kubectl -n tasksense create secret docker-registry meiksense-registry \
 # 2. The secrets, as one Kubernetes Secret (or from Vault / External Secrets)
 kubectl -n tasksense create secret generic tasksense-secrets \
   --from-literal=DATABASE_URL='postgres://tasksense:<pw>@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem' \
-  --from-literal=STORAGE_SECRET="$(openssl rand -base64 32)" \
-  --from-literal=LICENSE_KEY='tsl_…'
+  --from-literal=STORAGE_SECRET="$(openssl rand -base64 32)"
 #    → secret/tasksense-secrets created
+#    (the licence is pasted into Admin → Licence after the first sign-in)
 
 # 3. Your CA, mounted at /certs and trusted process-wide (SSL_CERT_DIR=/certs)
 kubectl -n tasksense create configmap tasksense-ca --from-file=corp-ca.pem
@@ -295,9 +296,10 @@ restores the backup `upgrade.sh` took — [docs/08-UPGRADE.md](docs/08-UPGRADE.m
 
 ## Licensing and support
 
-TaskSense is commercial software. A signed `LICENSE_KEY` enables the licensed
-tier; it is **verified offline** — no activation server, no phone-home, no usage
-reporting. An expired licence never blocks access to your data.
+TaskSense is commercial software. A signed licence, pasted into **Admin →
+Licence**, enables the licensed tier; it is **verified offline** — no activation
+server, no phone-home, no usage reporting. An expired licence never blocks
+access to your data. See [14-LICENSING](docs/14-LICENSING.md).
 
 - **Support, licences, registry tokens:** [info@meiksense.com](mailto:info@meiksense.com)
 - **Security issues:** [security@meiksense.com](mailto:security@meiksense.com) — see [SECURITY.md](SECURITY.md)

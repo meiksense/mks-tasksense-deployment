@@ -67,7 +67,7 @@ rule, a certificate or a database account that was not ready.
 | --- | --- |
 | **Registry robot account** | Username (`robot$<customer>`) and token for pulling the private images (step 2). Pull-only. |
 | **Version number** | `TASKSENSE_VERSION` (step 4), at least `1.1.0`. |
-| **Licence key** | A single `tsl_…` line for `LICENSE_KEY` (step 4). Optional — without it the free-tier limits apply. |
+| **Licence key** | A single `tsl_…` line, pasted into Admin → Licence after the first sign-in ([14-LICENSING](14-LICENSING.md)). Optional — without it the free-tier limits apply. |
 
 No internet on the server? Use the offline bundle instead of steps 1–2 —
 [13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md#no-route-out-air-gapped), then
@@ -191,8 +191,11 @@ SESSION_TTL_HOURS=12            # one working day; without the line the applicat
 API_DOCS_ENABLED=false          # the API reference at /api-docs; on while somebody builds an integration
 AGENT_EXECUTOR=off              # the only supported value
 AGENT_DISPATCHER=off            # until an AI pilot is approved
-LICENSE_KEY=tsl_...             # from us
 ```
+
+The licence is not part of this file: after the first sign-in, paste it into
+**Admin → Licence** ([14-LICENSING](14-LICENSING.md)). An existing
+`LICENSE_KEY=tsl_...` line keeps working until you do.
 
 **Your CA.** If your PostgreSQL, the mail relay, the OIDC provider or the
 model gateway use certificates issued by your own CA, put the CA bundle (root

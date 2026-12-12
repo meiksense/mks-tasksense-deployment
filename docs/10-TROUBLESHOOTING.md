@@ -852,14 +852,15 @@ curl -s -H "Authorization: Bearer <token>" http://127.0.0.1:3000/api/v1/billing/
 
 | `state` | Cause | Fix |
 | --- | --- | --- |
-| `absent` | No `LICENSE_KEY` | Free-tier limits are correct behaviour — [14-LICENSING](14-LICENSING.md) |
-| `invalid` | The key was copied short or altered | It must start with `tsl_` and include everything after it, on one line |
+| `absent` | No licence installed in Admin → Licence (and no `LICENSE_KEY`) | Free-tier limits are correct behaviour — [14-LICENSING](14-LICENSING.md) |
+| `invalid` | The key was copied short or altered | It must start with `tsl_` and include everything after it. Admin → Licence → **Check** shows the problem before anything is applied |
 | `expired` | The date inside the key has passed | Renew at info@meiksense.com. Your data is untouched |
 | `valid` | The licence is fine | The limit hit is the one in the key — check `over` on `/api/v1/team/seats` |
 
 **On-premise, exceeding the seat count does not block sign-in.** If somebody
-cannot get in, the cause is not seats. A change to `LICENSE_KEY` takes effect
-on restart.
+cannot get in, the cause is not seats. A licence applied in Admin → Licence is in
+force on every server within 30 seconds; a change to `LICENSE_KEY` takes effect
+on restart, and only while no licence has been installed from the Admin page.
 
 ---
 
