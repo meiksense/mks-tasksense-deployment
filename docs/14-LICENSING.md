@@ -7,20 +7,15 @@ The short version: it is one line you paste into **Admin → Licence**, it is
 checked on your own hardware, and **nothing about it can stop you reaching your
 data**.
 
-**Which release does what:**
+The licence is installed from the Admin panel, kept in the database and
+applied within a minute on every server — no configuration file, no restart.
+`LICENSE_KEY` in the configuration is still read while no licence has been
+installed from the panel.
 
-- **Releases after 1.1.0:** the licence is installed from the Admin panel, kept
-  in the database and applied within a minute on every server — no
-  configuration file, no restart. `LICENSE_KEY` in the configuration is still
-  read while no licence has been installed from the panel, so an upgrade keeps
-  the licence you have.
-- **TaskSense 1.1.0:** the licence is the `LICENSE_KEY` line in the
-  configuration, read once at startup.
-
-**Upgrading from the previous version** (Node.js + MongoDB) **or from 1.1.0:**
-keep your `LICENSE_KEY` line. It is the same key, verified the same way; there
-is nothing to request or re-issue. When convenient, paste it into Admin →
-Licence (below) and remove the line.
+**Upgrading from the previous version** (Node.js + MongoDB): keep your
+`LICENSE_KEY` line. It is the same key, verified the same way; there is nothing
+to request or re-issue. When convenient, paste it into Admin → Licence (below)
+and remove the line.
 
 ---
 
@@ -76,8 +71,8 @@ to, and nothing to install on the servers.
 
 ### With `LICENSE_KEY` instead
 
-Installations set up before the Admin page existed, or that prefer
-configuration, can keep the licence as the `LICENSE_KEY` line: in
+An installation that prefers configuration can keep the licence as the
+`LICENSE_KEY` line: in
 `compose/.env` applied with `docker compose -f compose/docker-compose.yml up -d`,
 or as the `LICENSE_KEY` key of the Secret the chart reads, followed by
 `helm upgrade`. It is read at startup, and only while no licence has been
@@ -167,7 +162,7 @@ curl -s -H "Authorization: Bearer <token>" \
   http://127.0.0.1:3000/api/v1/licence | jq '{source, licence}'
 ```
 
-or, on any release:
+or, with the plan and seats beside it:
 
 ```bash
 curl -s -H "Authorization: Bearer <token>" \

@@ -143,8 +143,8 @@ internet.
 
 A signed licence enables the licensed tier. The first administrator pastes it
 into **Admin → Licence**, which shows what it says before it is applied; no
-configuration file and no restart (releases after 1.1.0 — 1.1.0 reads it from
-`LICENSE_KEY`, which later releases still honour). It is **verified offline**
+configuration file and no restart (`LICENSE_KEY` in the configuration still
+works). It is **verified offline**
 with an Ed25519 signature: no activation server, no phone-home, no usage
 reporting. The key encodes your organisation, a seat count and an optional
 expiry. A key of the previous version keeps working.
