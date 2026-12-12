@@ -92,7 +92,7 @@ hosts or pods, as in the previous version, or the host must be in
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
 | `STORAGE_SECRET` | yes | — | At least 32 characters. Root key for every credential stored in the database: LDAP bind passwords, SMTP, object storage, model-provider keys, webhook secrets (AES-256-GCM, one derived key per purpose). **Not recoverable, and there is no re-encryption tool** — changing it means re-entering those credentials. **On an upgrade from the previous version it must be its value** ([08-UPGRADE](08-UPGRADE.md#storage_secret-carries-over)). | `openssl rand -base64 32`, kept in your secrets vault next to the database backups |
-| `LICENSE_KEY` | — | — | The `tsl_…` licence, verified offline. Without it the free-tier limits apply. [14-LICENSING](14-LICENSING.md) | Set; treat as a secret (it cannot be revoked) |
+| `LICENSE_KEY` | — | — | The `tsl_…` licence, verified offline, read at startup. A licence installed in Admin → Licence wins over it and needs neither the variable nor a restart. Without any licence the free-tier limits apply. [14-LICENSING](14-LICENSING.md) | Leave unset and use Admin → Licence; if set, treat as a secret (it cannot be revoked) |
 
 ## 4. Sign-in and sessions
 
@@ -314,7 +314,7 @@ configuration fails loudly instead of quietly reaching a cloud service:
 | --- | --- |
 | `AUTH_DEMO_LOGIN` | A password-less sign-in for demos. |
 | `GOOGLE_CLIENT_ID` | Verifies tokens against Google. Use OIDC or LDAP. |
-| `STRIPE_SECRET_KEY`, `STRIPE_PRICE_PRO` | Entitlement comes from `LICENSE_KEY`, verified offline. |
+| `STRIPE_SECRET_KEY`, `STRIPE_PRICE_PRO` | Entitlement comes from the licence (Admin → Licence, or `LICENSE_KEY`), verified offline. |
 | `RESEND_API_KEY` | Posts mail to a cloud API. Use `SMTP_*`. |
 
 Not refused, but **leave unset on-premise**: `GMAIL_USER`, `GMAIL_APP_PASSWORD`
@@ -375,7 +375,7 @@ CORS_ALLOWED_ORIGINS=https://tasksense.corp.internal
 BIND_ADDRESS=127.0.0.1
 FIRST_ADMIN_EMAIL=tasksense-admin@corp.internal
 STORAGE_SECRET=<openssl rand -base64 32>
-LICENSE_KEY=tsl_...
+# the licence: Admin → Licence after the first sign-in (no LICENSE_KEY line)
 
 DATABASE_URL=postgres://tasksense:<pw>@pg.corp.internal:5432/tasksense?sslmode=verify-full&sslrootcert=/certs/corp-ca.pem
 

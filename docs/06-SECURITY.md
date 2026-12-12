@@ -484,7 +484,8 @@ Stated plainly, so they are not discovered during an audit:
 11. **Uploaded files are not virus-scanned.** Restrict extensions in
     Admin → Storage, or scan at the proxy (ICAP) or on the volume.
 12. **The licence cannot be revoked remotely** — an instance that never calls
-    us cannot be told anything. Protect `LICENSE_KEY` like a secret.
+    us cannot be told anything. Protect the licence key like a secret; only
+    the admin role can see or install it (Admin → Licence).
 13. **No agent executor.** Tool-using agent execution needs a sandbox that
     does not ship; it is off and cannot be turned on.
 

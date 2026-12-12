@@ -1,14 +1,21 @@
 # Licensing
 
-What a licence key is, what it changes, and what happens when it lapses.
-Applies to **TaskSense 1.1.0** and later; nothing here changed from the
-previous version (Node.js + MongoDB).
+What a licence is, how you install it, what it changes, and what happens when
+it lapses.
 
-The short version: it is one line in your configuration, it is checked on your
-own hardware, and **nothing about it can stop you reaching your data**.
+The short version: it is one line you paste into **Admin → Licence**, it is
+checked on your own hardware, and **nothing about it can stop you reaching your
+data**.
 
-**Upgrading from the previous version:** keep the same `LICENSE_KEY` line.
-TaskSense 1.1.0 reads the same key, verified the same way; there is nothing to request or re-issue.
+The licence is installed from the Admin panel, kept in the database and
+applied within a minute on every server — no configuration file, no restart.
+`LICENSE_KEY` in the configuration is still read while no licence has been
+installed from the panel.
+
+**Upgrading from the previous version** (Node.js + MongoDB): keep your
+`LICENSE_KEY` line. It is the same key, verified the same way; there is nothing
+to request or re-issue. When convenient, paste it into Admin → Licence (below)
+and remove the line.
 
 ---
 
@@ -28,22 +35,50 @@ feature behind the licence — only those two numbers.
 ## Getting one
 
 Email **info@meiksense.com** with the organisation the licence is for and how
-many people will have accounts. You will receive a single line:
+many people will have accounts. You will receive a single line that starts with
+`tsl_`:
 
 ```
-LICENSE_KEY=tsl_eyJvcmciOiJFeGFtcGxlIENvcnAiLCJwbGFuIjoicHJv…
+tsl_eyJvcmciOiJFeGFtcGxlIENvcnAiLCJwbGFuIjoicHJv…
 ```
-
-Put it in `compose/.env` and apply it with
-`docker compose -f compose/docker-compose.yml up -d` — or, on Kubernetes, as the
-`LICENSE_KEY` key of the Secret the chart reads, followed by `helm upgrade`. It
-is read once at startup. The guided installer asks for it during setup.
 
 The key is not a password, but it cannot be revoked (below): keep it with your
 other secrets, not in a ticket or a wiki page.
 
+## Installing it
+
+After the installation is up, the first administrator signs in. Until a licence
+is installed, **Admin → Overview** says so, with a button to the licence page.
+
+1. Open **Admin → Licence** (on-premise installations, administrators only).
+2. Paste the line, or **Upload a file** that holds it. Line breaks and spaces
+   added by an e-mail client are ignored.
+3. Select **Check**. Nothing is saved yet. The page shows what the licence says:
+   the organisation it is issued to, the plan, the seats, the date it ends and
+   the days left. It also says when something needs a second look — the licence
+   is issued to another organisation, it ends earlier than the one in force, or
+   it allows fewer seats than are in use.
+4. Select **Apply licence**. It is in force on the server you are using at
+   once, and on every other server of the installation within 30 seconds. No
+   restart.
+
+A licence that does not verify, or that has already expired, cannot be applied;
+the page says why. Each licence it replaces is kept under **Previous
+licences**, and every change is recorded in the audit log.
+
 That is the whole process. There is no account to create, no portal to sign in
-to, and nothing to install.
+to, and nothing to install on the servers.
+
+### With `LICENSE_KEY` instead
+
+An installation that prefers configuration can keep the licence as the
+`LICENSE_KEY` line: in
+`compose/.env` applied with `docker compose -f compose/docker-compose.yml up -d`,
+or as the `LICENSE_KEY` key of the Secret the chart reads, followed by
+`helm upgrade`. It is read at startup, and only while no licence has been
+installed from the Admin page — **a licence installed from the page wins**.
+Admin → Licence shows which one is in force ("Installed here" or "LICENSE_KEY in
+the server's environment").
 
 ## How it is checked
 
@@ -58,7 +93,8 @@ same way one with internet access does, because neither one uses the network for
 it. `docs/06-SECURITY.md` describes how to confirm that rather than take our word
 for it.
 
-The payload is signed, not encrypted — you can read it:
+The payload is signed, not encrypted — you can read it. **Check** on Admin →
+Licence shows it. From the shell, for a key in `compose/.env`:
 
 ```bash
 p=$(grep '^LICENSE_KEY=' compose/.env | sed 's/^LICENSE_KEY=tsl_//' | cut -d. -f1 | tr '_-' '/+')
@@ -87,7 +123,8 @@ The two limits above come back. Your data, your history, your attachments and
 your integrations are untouched and fully accessible — an expired licence is a
 billing state, not a kill switch.
 
-Renewals are a new key for the same `.env` line. Email
+A renewal is a new key: paste it into Admin → Licence and apply it (or replace
+the `.env` line, on an installation that keeps it there). Email
 **info@meiksense.com** before the date on the key.
 
 ## Going over the seat count
@@ -109,12 +146,23 @@ Expected, for example:
 {"used":210,"limit":200,"plan":"pro","over":10}
 ```
 
-- **Admin → Plan & billing** shows seats used against the licence
+- **Admin → Licence** and **Admin → Plan & billing** show seats used against the
+  licence
 - **`tasksense_seats_over_limit`** in the Prometheus metrics — `0` while within
   it. [09-MONITORING](09-MONITORING.md) has an alert for it
 - The **application log** repeats the licence line daily
 
 ## Checking the state
+
+**Admin → Licence** shows the licence in force, where it came from and the ones
+it replaced. From the shell (an administrator's token):
+
+```bash
+curl -s -H "Authorization: Bearer <token>" \
+  http://127.0.0.1:3000/api/v1/licence | jq '{source, licence}'
+```
+
+or, with the plan and seats beside it:
 
 ```bash
 curl -s -H "Authorization: Bearer <token>" \
@@ -123,13 +171,14 @@ curl -s -H "Authorization: Bearer <token>" \
 
 | `state` | What it means | What to do |
 | --- | --- | --- |
-| `absent` | No `LICENSE_KEY` set | Free-tier limits apply. Nothing is wrong |
+| `absent` | No licence installed (and no `LICENSE_KEY` set) | Free-tier limits apply. Nothing is wrong |
 | `valid` | Verified | `expiresInDays` counts down; `null` means perpetual |
 | `expired` | Verified, but the date has passed | Renew. Free-tier limits are in force |
-| `invalid` | Present, signature does not verify | Usually a key copied short. It must start with `tsl_` and include everything after it |
+| `invalid` | Present, signature does not verify | Usually a key copied short. It must start with `tsl_` and include everything after it. Admin → Licence refuses such a key before it is applied |
 
 The same four states appear in the log at startup and once a day after that, in
-Admin → Plan & billing, and as the `tasksense_license_*` metrics.
+Admin → Licence and Admin → Plan & billing, and as the `tasksense_license_*`
+metrics.
 
 ## Questions we get asked
 

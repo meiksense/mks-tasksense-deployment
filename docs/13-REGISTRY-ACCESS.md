@@ -63,7 +63,8 @@ to renew early, or if you never heard from us, write to info@meiksense.com. An
 expired token stops new pulls and affects nothing that is already running.
 
 **It is not your licence.** The robot account controls *downloading*; the
-licensed tier is `LICENSE_KEY`, verified offline. They are independent, and
+licensed tier is the licence installed in Admin → Licence (or `LICENSE_KEY`),
+verified offline. They are independent, and
 neither reports anything back to us.
 
 ---
