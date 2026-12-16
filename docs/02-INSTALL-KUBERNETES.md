@@ -53,6 +53,7 @@ rate-limit counters as rows. What they do need is shared file storage: a
 | Service `<release>-sync` *(with the sync worker)* | ClusterIP, port 3100: `/live`, `/ready` — probes only |
 | Deployment `<release>-automation` *(off by default)* | The automation worker, `WORKER_ROLE=automation` — automation rules, their scheduled sweeps and chains. Every other pod then runs with `AUTOMATION_RUNNER=external`. `automationWorker.enabled: true` turns it on |
 | Service `<release>-automation` *(with the automation worker)* | ClusterIP, port 3200: `/live`, `/ready` — probes only |
+| Deployment and Service `<release>-assistant` *(off by default)* | The Tilo AI chat's pods, `WORKER_ROLE=assistant` — they serve `/api/v1/assistant` only (the Ingress or Route sends it there) and run no background work. `assistant.enabled: true` turns them on; off, the API serves the chat ([12-AI-MODELS](12-AI-MODELS.md#where-the-chat-runs)) |
 | HorizontalPodAutoscaler `<release>` *(opt-in)* | `autoscaling.*`, `autoscaling/v2` |
 | PodDisruptionBudget `<release>` *(opt-in)* | `maxUnavailable: 1` for the API pods |
 | Deployment `<release>-worker` *(opt-in)* | The import worker, `WORKER_ROLE=worker` — imports only. The Jira site-backup import it is for is not yet available in 1.1.0; it follows in a later release |
@@ -64,7 +65,7 @@ rate-limit counters as rows. What they do need is shared file storage: a
 | PVC `<release>-backups` *(opt-in)* | The dumps. Kept on uninstall |
 | ConfigMap `<release>-env` | Every non-secret setting, explicitly — `kubectl get cm` shows what runs |
 | Secret `<release>-secrets` | Unless you supply `existingSecret` |
-| Service, Ingress ×3 *(or a Route)* | Main, event streams, large uploads — see [Networking](#networking) |
+| Service, Ingress ×4 *(or a Route; two with the assistant pods)* | Main, event streams, the AI chat, large uploads — see [Networking](#networking) |
 | ServiceAccount | No permissions, no token mounted |
 | NetworkPolicy, ServiceMonitor *(opt-in)* | Default-deny egress; Prometheus Operator |
 | Pod `<release>-test-ready` (`helm test`) | Ready + version check through the Service |
@@ -437,13 +438,14 @@ Expected: the pod `1/1 Running`, and `successfully rolled out`. More:
 
 ### Ingress
 
-The chart renders three Ingress objects for the same host(s), because three
+The chart renders four Ingress objects for the same host(s), because four
 kinds of traffic need different proxy settings and annotations apply per object:
 
 | Object | Paths | Settings |
 |---|---|---|
 | `tasksense` | `/` | body `ingress.maxBody` (25m), timeouts `ingress.timeoutSeconds` (3600) |
 | `tasksense-stream` | the live-update streams, `/api/v1/sync/stream` and `/api/v1/agents/events/stream` | buffering **off**, timeouts 24h — server-sent events; buffered, the interface looks frozen |
+| `tasksense-assistant` | `/api/v1/assistant` — the Tilo AI chat; to the assistant pods with `assistant.enabled`, else the API | buffering **off** (answers stream), timeouts `ingress.assistantTimeoutSeconds` (900) |
 | `tasksense-upload` | the upload routes in `ingress.uploadPaths` — attachments of tasks and documents, the Jira-compatible `/rest/api/{2,3}/issue/<id>/attachments`, imports | body `ingress.uploadMaxBody` (21g), request buffering **off**, timeouts 4h |
 
 Request buffering is off on the upload paths because nginx would otherwise
@@ -452,8 +454,8 @@ dies with a 408 once that disk fills.
 
 The annotations are set for **ingress-nginx** (`nginx.ingress.kubernetes.io/*`)
 and **F5 NGINX** (`nginx.org/*`); other controllers ignore them — add theirs
-through `ingress.annotations` (all objects), `ingress.streamAnnotations` or
-`ingress.uploadAnnotations`. The attachment paths carry ids, so they are regular
+through `ingress.annotations` (all objects), `ingress.streamAnnotations`,
+`ingress.assistantAnnotations` or `ingress.uploadAnnotations`. The attachment paths carry ids, so they are regular
 expressions (`ImplementationSpecific`); on a controller without regex paths,
 replace `ingress.uploadPaths` with prefixes it understands. `cert-manager.io/*`
 annotations are applied to the main object only, so one Certificate owns the
@@ -798,6 +800,12 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | `automationWorker.replicas` | `1` | Automation worker pods; they share the work through PostgreSQL |
 | `automationWorker.heapMb` | see `values.yaml` | Automation worker `GOMEMLIMIT` |
 | `automationWorker.port` | `3200` | `AUTOMATION_WORKER_PORT`: `/live`, `/ready` |
+| `assistant.enabled` | `false` | The Tilo AI chat's own Deployment and Service (`WORKER_ROLE=assistant`); the Ingress / Route sends `/api/v1/assistant` there |
+| `assistant.replicas` | `1` | Assistant pods; conversations live in PostgreSQL, any pod takes the next message |
+| `assistant.heapMb` / `resources` | see `values.yaml` | Assistant pod `GOMEMLIMIT` and resources |
+| `assistant.terminationGracePeriodSeconds` | `120` | Time for a stopping pod to finish the answers it streams |
+| `assistant.nodeSelector` / `tolerations` / `affinity` / `priorityClassName` / `podAnnotations` / `podLabels` | empty | Assistant pod; `affinity` is merged after the chart's own co-location rule (ReadWriteOnce) |
+| `ingress.assistantTimeoutSeconds` | `900` | Read/send timeout of the chat's Ingress (and its Route) |
 | `config.sessionTtlHours` | `12` | `SESSION_TTL_HOURS` (app default 720; 0 = never) |
 | `config.apiDocsEnabled` | unset: renders `false` | `API_DOCS_ENABLED` — the API reference at `/api-docs`. The previous version called it `config.swaggerEnabled`, which is still honoured while this is unset (the install notes ask you to rename it) |
 | `config.ownerEmails` | `""` | `OWNER_EMAILS` — keep empty |

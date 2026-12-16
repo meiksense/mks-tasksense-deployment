@@ -13,7 +13,7 @@ configuration of the previous version is at the end:
   (`SESSION_TTL_HOURS` → `config.sessionTtlHours`, `DB_MAX_CONNS` →
   `config.database.maxConns`, `SMTP_*` → `config.smtp.*`, `OIDC_*` →
   `config.oidc.*`), plus `databaseUrl`, `appUrl`, `firstAdminEmail`, `heapMb`,
-  `worker.*`, `jiraSync.*`, `automationWorker.*`, `certs.*`, `logging.*`,
+  `worker.*`, `jiraSync.*`, `automationWorker.*`, `assistant.*`, `certs.*`, `logging.*`,
   `metrics.*`. Secrets — `STORAGE_SECRET`, `DATABASE_URL`,
   `OIDC_CLIENT_SECRET`, `SMTP_PASS`, `METRICS_TOKEN`, `LICENSE_KEY` — go in the
   Secret named by `existingSecret`. The full mapping is the
@@ -182,7 +182,7 @@ it runs. One API process by default, or 2 to 20 — see
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `WORKER_ROLE` | — | `all` | `all`: the API and every background workload, in one process. `api`: the API and its own background work — notifications, mail, webhooks, audit fan-out, kudos, file purge, scheduled housekeeping — plus automation when `AUTOMATION_RUNNER=inline` and the Jira sync when `JIRA_SYNC_RUNNER=inline`; never imports. `worker`: imports only, nothing user-facing (the compose `worker` service forces this). `sync`: the Jira sync (the compose `sync` service and the Helm sync worker force this). `automation`: automation rules (the Helm automation worker forces this). Background work is a queue in PostgreSQL that any number of processes share; periodic jobs run once per period across all of them. The nightly per-workspace archives prefer a process that is not `api`; `api` processes write them only when no other role runs (see `BACKUP_HOUR`). | **`api`** whenever the `import-worker` profile is on; the `replicas` override sets it for every API container |
+| `WORKER_ROLE` | — | `all` | `all`: the API and every background workload, in one process. `api`: the API and its own background work — notifications, mail, webhooks, audit fan-out, kudos, file purge, scheduled housekeeping — plus automation when `AUTOMATION_RUNNER=inline` and the Jira sync when `JIRA_SYNC_RUNNER=inline`; never imports. `worker`: imports only, nothing user-facing (the compose `worker` service forces this). `sync`: the Jira sync (the compose `sync` service and the Helm sync worker force this). `automation`: automation rules (the Helm automation worker forces this). `assistant` (*new*): the API alone, for the Tilo AI chat — no background work at all (the Helm assistant pods force this; the ingress sends them `/api/v1/assistant`). Background work is a queue in PostgreSQL that any number of processes share; periodic jobs run once per period across all of them. The nightly per-workspace archives prefer a process that is not `api`; `api` processes write them only when no other role runs (see `BACKUP_HOUR`). | **`api`** whenever the `import-worker` profile is on; the `replicas` override sets it for every API container |
 | `APP_REPLICAS` *(Compose)* | — | `3` | With the `replicas` profile: how many API containers, 1–20. Without the profile it has no effect. Each gets `APP_CPU_LIMIT` / `APP_MEMORY_LIMIT`. | Fit them in the host — and in PostgreSQL's connection budget |
 | `JIRA_SYNC_RUNNER` | — | `external` in `.env.example`, with the `jira-sync` profile; the application's own default is `inline` | Where the Jira sync's background work runs. `external`: in the separate sync worker; the API only takes webhooks and queues the work. `inline`: in the API process. The Jira sync and migrations are being ported; the worker runs them as they arrive. | **`external`** whenever the `jira-sync` profile is on and **`inline`** without it. Helm sets it from `jiraSync.enabled` |
 | `SYNC_WORKER_PORT` | — | `3100` | The sync worker's health port (`/live`, `/ready`). | Helm: `jiraSync.port` |
@@ -232,7 +232,7 @@ Admin → Email delivery overrides these once saved there.
 | `TMPDIR` | — | set by the stack | `/app/data/tmp` — where uploads are staged, on the data volume. Not configurable in `.env`. | |
 | `STORAGE_LOCAL_ROOT` | — | set by the stack | `/app/data/uploads` — attachments on the data volume (the previous version: `/app/api/data/uploads`; the files themselves are unchanged). Object storage (S3/MinIO/WebDAV) is configured in Admin → Storage instead. | |
 | `BACKUP_DIR` | — | set by the stack | `/app/data/backups` — the application's own nightly per-workspace archives. Not a disaster-recovery backup ([07-BACKUP-DR](07-BACKUP-DR.md)). | |
-| `BACKUP_PAUSE_MS` | — | `50` | *New in 1.1.0.* How gently the nightly per-workspace archives read the database. After each batch it reads, the archive waits as long as the batch took, and at least this many milliseconds, so it never reads flat out beside your users. `0` reads without waiting; at most `60000`. The archives are written once a day per workspace, starting within the hour that begins at `BACKUP_HOUR` (by default between 00:00 and 01:00 UTC) — never when a process starts; a missed night is made up the next night. A process whose `WORKER_ROLE` is not `api` (`all`, `worker`, `sync` or `automation`) writes them; an `api` process writes them only when no process of another role is running, so an installation that runs only `api` processes still gets its archives. | `50`. Raise it if users notice the nightly archive; lower it if the archives do not finish before the working day starts |
+| `BACKUP_PAUSE_MS` | — | `50` | *New in 1.1.0.* How gently the nightly per-workspace archives read the database. After each batch it reads, the archive waits as long as the batch took, and at least this many milliseconds, so it never reads flat out beside your users. `0` reads without waiting; at most `60000`. The archives are written once a day per workspace, starting within the hour that begins at `BACKUP_HOUR` (by default between 00:00 and 01:00 UTC) — never when a process starts; a missed night is made up the next night. A process whose `WORKER_ROLE` is `all`, `worker`, `sync` or `automation` writes them (`assistant` never does); an `api` process writes them only when no process of those roles is running, so an installation that runs only `api` processes still gets its archives. | `50`. Raise it if users notice the nightly archive; lower it if the archives do not finish before the working day starts |
 | `BACKUP_HOUR` | — | `0` | *New in 1.1.0.* The UTC hour, `0` to `23`, at which the nightly per-workspace archives may start: a pass starts between that hour and the next, so `0` means 00:00–01:00 UTC and `22` means 22:00–23:00 UTC. A pass that has started runs to its end. Any other value (out of range, or not a whole number) stops the application at start-up with a message naming the variable. | The quiet hour of your installation, in UTC |
 
 The Jira site-backup (`entities.xml`) import is not yet available in 1.1.0; it
@@ -276,14 +276,14 @@ Change them only on our advice.
 
 ## 13. AI features
 
-Off unless you connect a model provider (Agents → Settings & roles). See
+Off unless you connect a model in Admin → AI. See
 [12-AI-MODELS](12-AI-MODELS.md).
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `AGENT_DISPATCHER` | — | `on` (app); `off` in the chart and `.env.example` | The scheduler that advances agent work every `AGENT_TICK_MS`. | `off` unless an AI pilot is approved |
+| `AGENT_DISPATCHER` | — | `off` | The scheduler that advances agent work every `AGENT_TICK_MS`. Off unless `on`, `true` or `1`: agents are not available in 1.1.0 (the Agents tab shows "Soon"). The Tilo AI chat does not use it. | `off` |
 | `AGENT_EXECUTOR` | — | `off` | Running agent tasks with shell and file tools. **No execution backend ships with TaskSense, so `off` is the only supported value.** Any other value is logged as an error and execution stays off; `preflight.sh` fails on it; the wizard and the Helm chart never set anything else. | **`off`** |
-| `AGENT_MODEL` | — | `claude-opus-4-8` | Default model id; usually overridden per provider in the application. | The model your gateway serves |
+| `AGENT_MODEL` | — | `claude-opus-5-5` | Default model id; usually overridden per connection in Admin → AI. | The model your gateway serves |
 | `AGENT_TICK_MS` | — | `15000` | Dispatcher interval. | |
 | `AGENT_MAX_CONCURRENT` | — | `2` | Parallel agent runs per workspace. | |
 | `AGENT_AUTO_DECOMPOSE` | — | on | Agents may split large tasks into subtasks. `false` turns it off. | |

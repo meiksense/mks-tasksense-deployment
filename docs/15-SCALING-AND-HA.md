@@ -399,6 +399,30 @@ nothing else.
 
 ---
 
+## The AI chat's pods
+
+The Tilo AI chat answers as a stream that lasts seconds to minutes while the
+model writes and TaskSense runs the actions it asks for. On a busy
+installation those long requests are better kept off the API's pods.
+
+- **Helm:** `assistant.enabled: true` adds `<release>-assistant`
+  (`WORKER_ROLE=assistant`). The chart's `<release>-assistant` Ingress — or a
+  second Route on OpenShift — sends `/api/v1/assistant` there; all other
+  traffic stays on the API. No other setting changes.
+- **What it runs:** the API's routes, and nothing in the background — no queue,
+  no scheduled job, not the nightly archives.
+- **Replicas:** conversations, pending confirmations and the daily budgets are
+  rows in PostgreSQL, so `assistant.replicas` may be more than one and any pod
+  can take the next message.
+- **Egress:** these pods call the AI provider an administrator connects in
+  Admin → AI; they share the release's NetworkPolicy and `extraEnv` (a forward
+  proxy).
+- **Storage:** like the other workers it mounts the API's data volume —
+  `ReadWriteMany`, or `ReadWriteOnce` with the pods on the API's node.
+- **Compose** keeps the chat in the `app` process; nothing to configure.
+
+---
+
 ## High availability
 
 ### What fails, and what happens
