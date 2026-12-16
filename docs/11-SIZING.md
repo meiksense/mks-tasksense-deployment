@@ -107,12 +107,14 @@ huge pages and the query that sizes your own data:
 **Connections.** Every TaskSense process — each API process, the sync,
 automation and import workers — opens a pool of up to `DB_MAX_CONNS` (default
 20) and keeps connections of its own beside it: up to 7 in an API process (live
-updates, its listeners and the scheduler's lock), 2 in the automation worker,
-1 in the sync and import workers. The migration and backup Jobs add a few
+updates, its listeners and the scheduler's lock), 6 in an AI chat pod
+(`assistant.enabled`), 2 in the automation worker, 1 in the sync and import
+workers. The migration and backup Jobs add a few
 while they run. The sum must fit under `max_connections`:
 
 ```
 connections = API processes at most × (DB_MAX_CONNS + 7)
+            + AI chat pods × (DB_MAX_CONNS + 6)
             + automation workers × (DB_MAX_CONNS + 2)
             + sync and import workers × (DB_MAX_CONNS + 1)
 ```

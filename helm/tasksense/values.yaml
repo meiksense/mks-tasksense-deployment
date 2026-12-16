@@ -308,6 +308,46 @@ automationWorker:
   podAnnotations: {}
   podLabels: {}
 
+# ── The Tilo AI chat's pods ──────────────────────────────────────────────────
+
+assistant:
+  # The Tilo AI chat (Ask Tilo): a separate Deployment running
+  # `tasksense-worker` with WORKER_ROLE=assistant, from the same image. It
+  # serves the API and runs no background work; the ingress (or the OpenShift
+  # Route) sends /api/v1/assistant/ to it. A model's answer streams for
+  # seconds to minutes, so on a busy installation these long requests hold
+  # their own pods' connections, memory and CPU instead of the API's. The chat
+  # itself is configured in the product: Admin → AI (company AI accounts,
+  # limits, what Tilo may do, the audit). No setting here enables or limits it.
+  #
+  # Off by default: false keeps the chat in the API process. Either way the
+  # pods need outbound HTTPS to the AI provider an administrator connects
+  # (networkPolicy.egressCIDRs, or HTTPS_PROXY in extraEnv) — see
+  # docs/12-AI-MODELS.md.
+  #
+  # Storage: it mounts the API's data claim (the chat reads attachments where
+  # the API keeps them) — with ReadWriteMany anywhere, with ReadWriteOnce on
+  # the API's node.
+  enabled: false
+  # Conversations live in PostgreSQL: any replica can take the next message.
+  replicas: 1
+  heapMb: 768
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      memory: 1Gi
+  # A stopping pod finishes the answers it is streaming.
+  terminationGracePeriodSeconds: 120
+  priorityClassName: ""
+  nodeSelector: {}
+  tolerations: []
+  # Merged after the chart's own co-location rule (ReadWriteOnce only).
+  affinity: {}
+  podAnnotations: {}
+  podLabels: {}
+
 # ── Redis — OPTIONAL, not used by TaskSense ──────────────────────────────────
 #
 # Kept exactly as the previous version had it, for a possible later use after
@@ -635,10 +675,13 @@ ingress:
   #  - secretName: tasksense-tls
   #    hosts: [tasksense.corp.internal]
   #
-  # The chart renders up to three Ingress objects for the same host(s), because
-  # three kinds of traffic need different proxy settings:
+  # The chart renders up to four Ingress objects for the same host(s), because
+  # four kinds of traffic need different proxy settings:
   #   <release>         /                       body maxBody, timeouts timeoutSeconds
   #   <release>-stream  the two SSE streams     buffering off, timeouts streamTimeoutSeconds (24h)
+  #   <release>-assistant /api/v1/assistant    the AI chat: buffering off, timeouts
+  #                                             assistantTimeoutSeconds; to the assistant
+  #                                             pods when assistant.enabled, else the API
   #   <release>-upload  uploadPaths             body uploadMaxBody, request buffering off,
   #                                             timeouts uploadTimeoutSeconds
   # Annotations for ingress-nginx and F5 NGINX (nginx.org/*) are set for you;
@@ -646,6 +689,8 @@ ingress:
   maxBody: 25m
   timeoutSeconds: 3600
   streamTimeoutSeconds: 86400
+  # One answer of the AI chat, tool steps included (it pings every 15 s).
+  assistantTimeoutSeconds: 900
   # At least config.storageMaxFileMb (plus multipart overhead).
   uploadMaxBody: 2g
   # Long enough for the largest upload on a slow office uplink.
@@ -665,6 +710,7 @@ ingress:
   annotations: {}
   # Win over the chart's own per-object annotations.
   streamAnnotations: {}
+  assistantAnnotations: {}
   uploadAnnotations: {}
 
 # OpenShift Route (values-openshift.yaml turns it on). One Route carries all

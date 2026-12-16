@@ -627,6 +627,9 @@ Call with (dict "root" $ "role" "api|worker|sync|automation|migrate|import" "hea
   value: sync
 - name: SYNC_WORKER_PORT
   value: {{ int $root.Values.jiraSync.port | quote }}
+{{- else if eq .role "assistant" }}
+- name: WORKER_ROLE
+  value: assistant
 {{- else if eq .role "automation" }}
 - name: WORKER_ROLE
   value: automation

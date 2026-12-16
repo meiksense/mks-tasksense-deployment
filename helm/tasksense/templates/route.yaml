@@ -34,3 +34,35 @@ spec:
   {{- end }}
   wildcardPolicy: None
 {{- end }}
+{{- if and .Values.route.enabled .Values.assistant.enabled }}
+{{- $host := .Values.route.host | default (include "tasksense.appHost" .) }}
+---
+# The Tilo AI chat (assistant.enabled): the same host, path /api/v1/assistant,
+# to the assistant pods. The router picks the longest matching path, so every
+# other request stays on the Route above.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ include "tasksense.suffixedName" (dict "root" $ "suffix" "assistant") }}
+  labels: {{- include "tasksense.labels" (dict "root" $ "component" "assistant") | nindent 4 }}
+  annotations:
+    {{- $annotations := merge (deepCopy (.Values.route.annotations | default dict)) (dict "haproxy.router.openshift.io/timeout" (printf "%ss" (include "tasksense.str" .Values.ingress.assistantTimeoutSeconds))) }}
+    {{- range $k, $val := $annotations }}
+    {{ $k }}: {{ toString $val | quote }}
+    {{- end }}
+spec:
+  {{- with $host }}
+  host: {{ . | quote }}
+  {{- end }}
+  path: /api/v1/assistant
+  to:
+    kind: Service
+    name: {{ include "tasksense.suffixedName" (dict "root" $ "suffix" "assistant") }}
+    weight: 100
+  port:
+    targetPort: http
+  {{- with .Values.route.tls }}
+  tls: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  wildcardPolicy: None
+{{- end }}

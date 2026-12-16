@@ -1,13 +1,17 @@
 {{- include "tasksense.validate" . -}}
 {{- if .Values.ingress.enabled }}
 {{- /*
-Three Ingress objects for the same host(s), because three kinds of traffic need
+Four Ingress objects for the same host(s), because four kinds of traffic need
 different proxy settings and Ingress annotations apply per object:
 
   <release>          /                  default body (ingress.maxBody, 25m) and timeouts
   <release>-stream   the SSE paths      buffering off, 24h — buffered, the
                                         interface looks frozen; with the default
                                         60s read timeout the stream drops
+  <release>-assistant /api/v1/assistant  the Tilo AI chat: buffering off (its
+                                        answers stream), timeouts
+                                        assistantTimeoutSeconds; to the assistant
+                                        pods when assistant.enabled, else the API
   <release>-upload   ingress.uploadPaths  large body (ingress.uploadMaxBody, 2g),
                                         request buffering off (nginx would
                                         otherwise spool a 20 GB body to its own
@@ -67,6 +71,17 @@ F5 NGINX (nginx.org/*) annotations are set too; other controllers ignore both.
       "nginx.org/proxy-send-timeout" (printf "%ss" $st) -}}
 {{- $stream := merge (deepCopy ($ing.streamAnnotations | default dict)) $streamDefaults (deepCopy $common) -}}
 
+{{- $at := include "tasksense.str" $ing.assistantTimeoutSeconds -}}
+{{- $assistantDefaults := dict
+      "nginx.ingress.kubernetes.io/proxy-buffering" "off"
+      "nginx.ingress.kubernetes.io/proxy-read-timeout" $at
+      "nginx.ingress.kubernetes.io/proxy-send-timeout" $at
+      "nginx.org/proxy-buffering" "False"
+      "nginx.org/proxy-read-timeout" (printf "%ss" $at)
+      "nginx.org/proxy-send-timeout" (printf "%ss" $at) -}}
+{{- $assistant := merge (deepCopy ($ing.assistantAnnotations | default dict)) $assistantDefaults (deepCopy $common) -}}
+{{- $assistantService := ternary (include "tasksense.suffixedName" (dict "root" $ "suffix" "assistant")) $fullname (eq (toString .Values.assistant.enabled) "true") -}}
+
 {{- $uploadPaths := list -}}
 {{- $regex := false -}}
 {{- range $ing.uploadPaths -}}
@@ -92,6 +107,7 @@ F5 NGINX (nginx.org/*) annotations are set too; other controllers ignore both.
 {{- $objects := list
       (dict "name" $fullname "role" "main" "annotations" $main)
       (dict "name" (include "tasksense.suffixedName" (dict "root" $ "suffix" "stream")) "role" "stream" "annotations" $stream)
+      (dict "name" (include "tasksense.suffixedName" (dict "root" $ "suffix" "assistant")) "role" "assistant" "annotations" $assistant)
       (dict "name" (include "tasksense.suffixedName" (dict "root" $ "suffix" "upload")) "role" "upload" "annotations" $upload) -}}
 {{- range $i, $obj := $objects }}
 {{- if or (ne $obj.role "upload") $uploadPaths }}
@@ -137,6 +153,14 @@ spec:
                 port:
                   name: http
           {{- end }}
+          {{- else if eq $obj.role "assistant" }}
+          - path: /api/v1/assistant
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $assistantService }}
+                port:
+                  name: http
           {{- else }}
           {{- range $uploadPaths }}
           - path: {{ .path | quote }}

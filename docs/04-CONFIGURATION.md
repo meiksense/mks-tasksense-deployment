@@ -24,7 +24,7 @@ the upgrade itself is [08-UPGRADE](08-UPGRADE.md#upgrading-from-the-previous-ver
 | Session lifetime, password minimum | `SESSION_TTL_HOURS`; overridable in Admin → Security | same | no (Admin) |
 | SMTP | `SMTP_*`; overridable in Admin → Email delivery | same | no (Admin) |
 | Attachment storage (S3, MinIO, WebDAV) | Admin → Storage | same | no |
-| Model providers, agent settings | Agents → Settings & roles | same | no |
+| AI connections, the Tilo AI chat, its limits and audit | Admin → AI | same | no |
 
 Credentials entered in the application are encrypted at rest with
 `STORAGE_SECRET`. **You never edit `docker-compose.yml` or the chart
