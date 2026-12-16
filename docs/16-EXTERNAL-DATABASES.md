@@ -311,8 +311,9 @@ How many depends on the process's role (`WORKER_ROLE`):
 
 So:
 
-**connections = API processes × (`DB_MAX_CONNS` + 7) + automation workers ×
-(`DB_MAX_CONNS` + 2) + sync and import workers × (`DB_MAX_CONNS` + 1)**, which
+**connections = API processes × (`DB_MAX_CONNS` + 7) + AI chat pods ×
+(`DB_MAX_CONNS` + 5) + automation workers × (`DB_MAX_CONNS` + 2) + sync and
+import workers × (`DB_MAX_CONNS` + 1)**, which
 must fit under PostgreSQL's `max_connections`, after what your DBAs reserve for
 themselves and other applications.
 
