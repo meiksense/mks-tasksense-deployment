@@ -16,11 +16,8 @@ sessions all live in it too. There is no fallback either: a process that
 cannot reach the database within `DB_CONNECT_TIMEOUT` at startup exits rather
 than serve an empty workspace that looks like data loss.
 
-Two other databases appear in this repository and are covered at the end:
-**MongoDB**, only as the source of the upgrade from the previous version
-(Node.js + MongoDB) ([below](#mongodb--the-previous-versions-import-source)),
-and **Redis**, whose settings are kept from the previous version but not used
-([below](#redis)).
+One other database appears in this repository and is covered at the end:
+**Redis**, whose settings are optional and currently unused ([below](#redis)).
 
 ---
 
@@ -113,8 +110,8 @@ Rules:
   A PostgreSQL running directly on the Docker host is reached by the host's
   own DNS name or address, and must listen on that interface
   (`listen_addresses`) and allow it in `pg_hba.conf`.
-- **No separate direct URL.** Split URLs as the previous version had them do
-  not exist: migrations, the API and the workers all use `DATABASE_URL`.
+- **No separate direct URL.** Migrations, the API and the workers all use
+  `DATABASE_URL`.
 
 TaskSense names its connections (`application_name`), so `pg_stat_activity`
 shows which process holds which.
@@ -325,9 +322,8 @@ themselves and other applications.
 | Helm: 20 API pods + sync + automation workers | 22 | 583 — lower `DB_MAX_CONNS` or raise `max_connections` |
 
 Add, while they run: the migration (a couple of connections), a backup
-(`pg_dump`, one), one more API pod during a rolling update, and the import
-during an upgrade from the previous version. The bundled PostgreSQL allows 200
-(`POSTGRES_MAX_CONNECTIONS`).
+(`pg_dump`, one), and one more API pod during a rolling update. The bundled
+PostgreSQL allows 200 (`POSTGRES_MAX_CONNECTIONS`).
 
 With many pods, a smaller pool each is usually right: `DB_MAX_CONNS=10` for
 twenty pods still leaves each one ten connections for requests. Whether a pool
@@ -539,58 +535,19 @@ With your own database, these become your DBAs' responsibility:
 
 ---
 
-## MongoDB — the previous version's import source
-
-TaskSense 1.1.0 and later do not use MongoDB. It appears only while you upgrade
-from the previous version (Node.js + MongoDB): the importer,
-`tasksense-mongo-import`, **reads** the previous version's database once
-(or twice, with a rehearsal) and **never writes to it**
-([08-UPGRADE › The import](08-UPGRADE.md#the-import)).
-
-| The previous version's MongoDB | How the import reaches it |
-| --- | --- |
-| Bundled (the previous version's profile `bundled-mongo`) | Compose: the `v1-mongo` profile starts it again on the same `tasksense-mongo-data` volume, read only for the import, and stops it afterwards. No network, nothing to configure: `MONGO_USER` / `MONGO_PASSWORD` stay from the previous version's `.env`. |
-| Yours | `MONGODB_URI` and `MONGODB_DB` from the previous version's configuration (Compose), or `upgrade.mongodbUri` and `upgrade.mongodbDatabase` (Helm — the previous version's `existingSecret` with `MONGODB_URI` already provides it). TCP from the TaskSense host or pods to every member of the replica set. |
-
-The previous version's application account works. A dedicated account with
-only `read` on its database is enough for the import and for the `mongodump` the upgrade
-takes:
-
-```javascript
-use admin
-db.createUser({ user: "tasksense-ro", pwd: passwordPrompt(), roles: [ { role: "read", db: "tasksense" } ] })
-```
-
-The URI rules are the previous version's: `authSource`, a percent-encoded password,
-`tls=true&tlsCAFile=/certs/<ca>.pem`, every replica-set member listed.
-
-Keep the previous version's MongoDB, untouched, until you have decided not to
-go back to it — it is the rollback
-([08-UPGRADE › Rolling back to the previous version](08-UPGRADE.md#rolling-back-to-the-previous-version)).
-Then retire it under your own data-retention policy. On Compose its data is
-the `tasksense-mongo-data` volume; nothing in TaskSense 1.1.0 removes it.
-
----
-
 ## Redis
 
-The Redis settings (`bundled-redis`, `redis.*`, `REDIS_*`) are kept exactly as
-in the previous version, but **TaskSense does not use Redis** — they are kept
-for a possible later use after load tests. TaskSense only checks that a
-`REDIS_URL`, if set, is a
-`redis://` or `rediss://` URL. Several API processes never need Redis: live
-updates fan out through PostgreSQL `LISTEN`/`NOTIFY`, rate-limit counters,
-sign-in tickets, lockouts and sessions are PostgreSQL rows, and periodic jobs
-take a PostgreSQL advisory lock ([15-SCALING-AND-HA](15-SCALING-AND-HA.md)).
+The Redis settings (`bundled-redis`, `redis.*`, `REDIS_*`) are optional and
+currently unused: **TaskSense does not use Redis**. TaskSense only checks that
+a `REDIS_URL`, if set, is a `redis://` or `rediss://` URL. Several API
+processes never need Redis: live updates fan out through PostgreSQL
+`LISTEN`/`NOTIFY`, rate-limit counters, sign-in tickets, lockouts and sessions
+are PostgreSQL rows, and periodic jobs take a PostgreSQL advisory lock
+([15-SCALING-AND-HA](15-SCALING-AND-HA.md)).
 
-Coming from an installation of the previous version with Redis:
+Redis settings that are set do no harm: nothing in TaskSense connects to
+Redis. A `bundled-redis` in `COMPOSE_PROFILES` starts its container, which
+nothing uses — leave the profile out to save the memory.
 
-- the settings may stay where they are, or go; nothing in TaskSense connects to
-  Redis, and `/api/v1/health` reports no `redis` field;
-- a `bundled-redis` left in `COMPOSE_PROFILES` still starts its container,
-  which nothing uses — remove the profile to save the memory;
-- your own Redis can be returned to whoever runs it, as far as TaskSense is
-  concerned.
-
-The variables and their meaning in the previous version:
-[17-ENVIRONMENT › Redis](17-ENVIRONMENT.md#redis--kept-not-used).
+The variables:
+[17-ENVIRONMENT › Redis](17-ENVIRONMENT.md#redis--optional-currently-unused).

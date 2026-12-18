@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           missing=0
           for f in tasksense scripts/*.sh scripts/wizard/*.sh tests/*.sh; do
-            case "${f}" in scripts/lib.sh|scripts/ui.sh|scripts/lib-v1.sh|scripts/upgrade-v1.sh) continue ;; esac  # sourced, not run
+            case "${f}" in scripts/lib.sh|scripts/ui.sh) continue ;; esac  # sourced, not run
             [ -x "${f}" ] || { echo "not executable: ${f}"; missing=1; }
           done
           exit "${missing}"
@@ -59,7 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: compose file — bundled, external PostgreSQL, import worker, replicas, the import from the previous version
+      - name: compose file — bundled, external PostgreSQL, import worker, replicas
         run: ./tests/compose-topologies.sh
 
       - uses: azure/setup-helm@v4
@@ -85,26 +85,23 @@ jobs:
           [ "$(helm template t "$chart" -f "$base" --api-versions route.openshift.io/v1 | grep -c 'runAsUser:')" -eq 0 ]
           [ "$(helm template t "$chart" -f "$chart/values-openshift.yaml" -f "$base" | grep -c 'runAsUser:')" -eq 0 ]
           helm template t "$chart" -f "$chart/ci/full-values.yaml" | grep -A1 'name: AGENT_EXECUTOR' | grep -q '"off"'
-          # Every process is tasksense-worker; nothing of the previous version's
-          # runtime (Node.js + MongoDB) is left.
+          # Every process runs tasksense-worker; the migration Job runs
+          # tasksense-migrate.
           single="$(helm template t "$chart" -f "$base")"
           grep -q 'args: \["tasksense-worker"\]' <<<"$single"
           grep -q 'args: \["tasksense-migrate", "up"\]' <<<"$single"
           # The new release's large indexes are built CONCURRENTLY before `up`, in
-          # an init container of the migration Job; off on request, and on for
-          # values written for an earlier chart (no prebuild block).
+          # an init container of the migration Job; off on request, and on when
+          # the values have no prebuild block.
           grep -q 'args: \["tasksense-migrate", "prebuild"\]' <<<"$single"
           if helm template t "$chart" -f "$base" --set migrations.prebuild.enabled=false | grep -q '"tasksense-migrate", "prebuild"'; then echo "the pre-build renders while off"; exit 1; fi
           grep -q '"tasksense-migrate", "prebuild"' <<<"$(helm template t "$chart" -f "$base" --set migrations.prebuild=null)"
           grep -q 'DATABASE_URL:' <<<"$single"
-          if grep -qE 'node dist/|/app/api/data|MONGODB_|NODE_OPTIONS|MIGRATE_ON_BOOT|REDIS_' <<<"$single"; then echo "settings of the previous version in a render of this chart"; exit 1; fi
-          # API_DOCS_ENABLED (the previous version: SWAGGER_ENABLED): off by
-          # default; values that still say config.swaggerEnabled are honoured
-          # while config.apiDocsEnabled is unset, and the new key wins over them.
+          # Redis is optional and off by default: nothing REDIS_* renders.
+          if grep -q 'REDIS_' <<<"$single"; then echo "REDIS_* renders while redis.* is unset"; exit 1; fi
+          # API_DOCS_ENABLED: off by default, on when config.apiDocsEnabled=true.
           grep -q 'API_DOCS_ENABLED: "false"' <<<"$single"
-          if grep -q 'SWAGGER_ENABLED' <<<"$single"; then echo "the old name SWAGGER_ENABLED renders"; exit 1; fi
-          grep -q 'API_DOCS_ENABLED: "true"' <<<"$(helm template t "$chart" -f "$base" --set config.swaggerEnabled=true)"
-          grep -q 'API_DOCS_ENABLED: "false"' <<<"$(helm template t "$chart" -f "$base" --set config.swaggerEnabled=true --set config.apiDocsEnabled=false)"
+          grep -q 'API_DOCS_ENABLED: "true"' <<<"$(helm template t "$chart" -f "$base" --set config.apiDocsEnabled=true)"
           # Pull credentials rendered by the chart: the robot account is
           # required, and a `$` in it reaches the Secret intact.
           if helm template t "$chart" -f "$base" --set imageCredentials.create=true --set imageCredentials.password=x >/dev/null 2>&1; then echo "imageCredentials.create=true renders without a username"; exit 1; fi
@@ -119,7 +116,7 @@ jobs:
           if grep -q 'REDIS_' <<<"$multi"; then echo "the no-Redis replica scenario renders REDIS_*"; exit 1; fi
           hpa="$(helm template t "$chart" -f "$chart/ci/autoscaling-sentinel-values.yaml")"
           grep -q 'kind: HorizontalPodAutoscaler' <<<"$hpa"
-          grep -q 'REDIS_SENTINELS' <<<"$hpa"   # the previous version's Redis block still renders (unused)
+          grep -q 'REDIS_SENTINELS' <<<"$hpa"   # the optional Redis block still renders (currently unused)
           api="$(helm template t "$chart" -f "$chart/ci/autoscaling-sentinel-values.yaml" -s templates/deployment.yaml)"
           if grep -qE '^  replicas:' <<<"$api"; then echo "the API Deployment under an HPA still sets replicas"; exit 1; fi
           # Upgrades: RollingUpdate by default wherever a volume both pods can
@@ -132,17 +129,6 @@ jobs:
           grep -q '^    type: Recreate' <<<"$(helm template t "$chart" -f "$chart/ci/rolling-rwo-values.yaml" --set strategy.type=Recreate -s templates/deployment.yaml)"
           rwx="$(helm template t "$chart" -f "$chart/ci/multi-replica-values.yaml" -s templates/deployment.yaml)"
           if grep -q -- '- automation' <<<"$rwx"; then echo "the API is pinned to one node on ReadWriteMany"; exit 1; fi
-          # The upgrade from the previous version: its mongodump (-9), the schema
-          # (-5), the import (-4); no pg pre-upgrade dump of a database that is empty.
-          v1="$(helm template t "$chart" -f "$chart/ci/upgrade-from-v1-values.yaml" --is-upgrade)"
-          grep -q 'name: t-tasksense-v1-backup' <<<"$v1"
-          grep -q 'name: t-tasksense-v1-import' <<<"$v1"
-          grep -q '"tasksense-mongo-import", "reconcile"' <<<"$v1"
-          # The import's target comes from the Secret through the environment —
-          # an argument would put the password in the Pod spec.
-          if grep -qE -- '--pg-url|\$\(DATABASE_URL\)' <<<"$v1"; then echo "the import Job passes the database URL on its command line"; exit 1; fi
-          if grep -q 'name: t-tasksense-pre-upgrade-backup' <<<"$v1"; then echo "a pg pre-upgrade dump renders on the upgrade from the previous version"; exit 1; fi
-          if grep -q 'tasksense-v1-' <<<"$single"; then echo "upgrade Jobs render without upgrade.fromV1"; exit 1; fi
           while IFS='|' read -r expect args; do
             [ -n "$expect" ] || continue
             # shellcheck disable=SC2086
@@ -161,16 +147,11 @@ jobs:
           is smaller than config.storageMaxFileMb|--set ingress.enabled=true --set config.storageMaxFileMb=4096
           metrics.token is required|--set metrics.enabled=true
           databaseUrl is required|--set databaseUrl=
-          databaseUrl must start with postgres|--set databaseUrl=mongodb://x
-          mongodbUri is a setting of the previous version|--set mongodbUri=mongodb://x
-          upgrade.fromV1=true needs the previous version's database|--set upgrade.fromV1=true --set upgrade.backupMongo=false
-          upgrade.backupMongo=true takes the previous version's mongodump|--set upgrade.fromV1=true --set upgrade.mongodbUri=mongodb://m:27017
-          upgrade.mongodbUri must start with mongodb|--set upgrade.fromV1=true --set upgrade.mongodbUri=postgres://x --set upgrade.backupMongo=false
+          databaseUrl must start with postgres|--set databaseUrl=mysql://x
           no certificate is mounted|--set certs.caBundle=corp-ca.pem
           leaves too little|--set heapMb=2000
-          these values come from the previous version's chart 1.0|--set config=null
-          these values come from an earlier chart (no upgrade block)|--set upgrade=null
-          these values come from an earlier chart (no redis block)|--set redis=null
+          these values have no config block|--set config=null
+          these values have no redis block|--set redis=null
           replicaCount=3 needs persistence.accessMode=ReadWriteMany (it is ReadWriteOnce)|--set replicaCount=3
           strategy.type=RollingUpdate cannot run with persistence.accessMode=ReadWriteOncePod|--set strategy.type=RollingUpdate --set persistence.accessMode=ReadWriteOncePod --set jiraSync.enabled=false
           strategy.type must be empty (auto), Recreate or RollingUpdate|--set strategy.type=Blue
@@ -239,7 +220,7 @@ jobs:
           fi
           ./tests/env-example.sh
 
-      - name: lib.sh helpers, and a configuration of the previous version refused
+      - name: lib.sh helpers
         run: ./tests/lib-helpers.sh
 
       - name: preflight blocks what it must
@@ -247,9 +228,6 @@ jobs:
 
       - name: install, backup, upgrade, rollback, restore (fake docker)
         run: ./tests/lifecycle.sh
-
-      - name: the upgrade from the previous version — detection, refusals, conversion, its backup, import, rollback (fake docker)
-        run: ./tests/upgrade-v1.sh
 
       - name: verify-signature, load-images and the air-gap retag rule
         run: ./tests/release-tools.sh

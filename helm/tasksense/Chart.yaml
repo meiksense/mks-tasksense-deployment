@@ -5,13 +5,7 @@ type: application
 
 # The chart version moves independently of the application: a change to a
 # template is a new chart version even when the image is unchanged. The release
-# workflow stamps both fields. 1.1.0 is the first chart for TaskSense on Go +
-# PostgreSQL. The previous version (Node.js + MongoDB) published charts 1.0.0
-# to 1.1.6 under the same name, `tasksense`, so a release of it upgrades in
-# place with every resource and claim keeping its name (upgrade.fromV1). Its
-# chart numbers overlap this one's, so the chart tells such a release by its
-# configuration (MONGODB_DB, no DB_MAX_CONNS), never by a version: see
-# tasksense.previousStore in templates/_helpers.tpl.
+# workflow stamps both fields. 1.1.0 is the first release.
 version: 1.1.0
 
 # The image tag you get when image.tag is empty. It is always a version that

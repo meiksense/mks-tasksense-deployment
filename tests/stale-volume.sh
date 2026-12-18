@@ -100,8 +100,6 @@ check "the explanation names the cause, not the symptom" "1" \
   "$(printf '%s' "${FLAT}" | grep -c 'only when it first initialises its data directory')"
 check "and gives the command that removes it" "1" \
   "$(printf '%s' "${out}" | grep -c "volume rm ${VOL}")"
-check "and says the previous version's database is not touched by it" "1" \
-  "$(printf '%s' "${FLAT}" | grep -c 'tasksense-mongo-data among them, are not touched')"
 check "and covers the case where the data is wanted" "1" \
   "$(printf '%s' "${out}" | grep -c 'original password back')"
 

@@ -14,7 +14,7 @@
 #   TASKSENSE_TOKEN         API token allowed to edit that task     (secret)
 #   TASKSENSE_DONE_STATUS   the status (board column) to move it to, by name, e.g. Done
 #                           (variable; its id works too)
-#   VERSION                 the released version, e.g. 1.1.1
+#   VERSION                 the released version, e.g. 1.2.0
 #   TASK_KEY                the task's key, e.g. MEI-2234 (optional)
 set -euo pipefail
 

@@ -61,18 +61,15 @@ are lost and the lock does not hold.
 
 ## Redis
 
-The Redis settings (`bundled-redis`, `redis.*`, `REDIS_*`) are kept exactly as
-in the previous version (Node.js + MongoDB), but TaskSense does not use Redis —
-they are kept for a possible later use after load tests. TaskSense only checks
-that a `REDIS_URL`, if set, is a
-`redis://` or `rediss://` URL. Several API processes never need Redis.
+The Redis settings (`bundled-redis`, `redis.*`, `REDIS_*`) are optional and
+currently unused: TaskSense does not use Redis. TaskSense only checks that a
+`REDIS_URL`, if set, is a `redis://` or `rediss://` URL. Several API processes
+never need Redis.
 
-An installation upgraded from the previous version with Redis can leave the
-values in place;
-they do no harm. Redis is not in the health check, and its state does not
-affect readiness. The Compose `bundled-redis` profile still starts a Redis
-container if you list it, which then sits unused — drop it from
-`COMPOSE_PROFILES` when convenient. Details:
+Redis values that are set do no harm. Redis is not in the health check, and
+its state does not affect readiness. The Compose `bundled-redis` profile starts
+a Redis container if you list it, which then sits unused — leave it out of
+`COMPOSE_PROFILES`. Details:
 [16-EXTERNAL-DATABASES › Redis](16-EXTERNAL-DATABASES.md#redis).
 
 ---
@@ -152,7 +149,7 @@ config:
   the workers and Jobs come on top. Size PostgreSQL's `max_connections` for
   `maxReplicas`, or lower `config.database.maxConns`
   ([16-EXTERNAL-DATABASES › The connection budget](16-EXTERNAL-DATABASES.md#the-connection-budget)).
-- **No Redis.** The `redis.*` values are kept and unused.
+- **No Redis.** The `redis.*` values are optional and currently unused.
 - **Spread.** `topologySpreadConstraints` is rendered as given; an entry
   without a `labelSelector` gets the API pods' own. `affinity` works as
   before.
@@ -209,9 +206,7 @@ release notes say so, which means both of:
 
 A release not marked rolling-safe is upgraded with `Recreate`:
 `helm upgrade … --set strategy.type=Recreate`
-([08-UPGRADE](08-UPGRADE.md#kubernetes-and-openshift)). The upgrade from the previous
-version is never a rolling update: its pods are stopped before the import
-([08-UPGRADE](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift)).
+([08-UPGRADE](08-UPGRADE.md#kubernetes-and-openshift)).
 
 **On `ReadWriteOnce`.** The volume attaches to one node, so the pods that
 mount it — the API and the workers — are kept on that node. During an upgrade
@@ -318,10 +313,9 @@ the `replicas` profile. The application accepts 0 to 5.
 
 The Jira sync over the API does two kinds of work in the background: **full
 migrations** of a Jira or Confluence site, and **the two-way sync's queue**,
-which applies Jira's changes to TaskSense and TaskSense's changes to Jira.
-Both are being ported; the sync worker (`WORKER_ROLE=sync`) is in place and
-runs them as they arrive — the release notes of your version say what is
-there.
+which applies Jira's changes to TaskSense and TaskSense's changes to Jira. Both
+come in a later release; the sync worker (`WORKER_ROLE=sync`) is in place and
+runs them as they arrive — the release notes of your version say what is there.
 
 The sync worker is a separate process from the **same image**
 (`tasksense-worker` with `WORKER_ROLE=sync`) that does this work and nothing

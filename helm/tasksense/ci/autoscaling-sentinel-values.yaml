@@ -1,8 +1,8 @@
 # CI: the API under a HorizontalPodAutoscaler (CPU and memory targets) — with
-# the previous version's Redis block kept as it was (Sentinel over TLS with an ACL user, its
-# password in the operator-managed Secret that also holds DATABASE_URL): TaskSense
-# does not use it, and it must still render. The CA from a ConfigMap, an
-# explicit pool size, two proxy hops.
+# the optional Redis block filled in (Sentinel over TLS with an ACL user, its
+# password in the operator-managed Secret that also holds DATABASE_URL):
+# TaskSense does not use it yet, and it must still render. The CA from a
+# ConfigMap, an explicit pool size, two proxy hops.
 existingSecret: tasksense-corp-secrets
 appUrl: https://tasksense.corp.internal
 firstAdminEmail: admin@corp.internal

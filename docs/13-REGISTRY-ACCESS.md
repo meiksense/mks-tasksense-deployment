@@ -7,18 +7,13 @@ Everything TaskSense ships that is not public lives in our container registry,
 | --- | --- | --- |
 | `registry.meiksense.com/tasksense/mks-tasksense:<version>` | The application image (amd64 + arm64) | `docker pull`, or Kubernetes |
 | `registry.meiksense.com/tasksense/charts/tasksense:<version>` | The Helm chart, as an OCI artifact | `helm install oci://…` |
-| `registry.meiksense.com/tasksense/mks-tasksense-offline:<version>` | The **offline bundle**: deployment files, the TaskSense image, `postgres:17-alpine`, the `replicas` profile's `caddy` and `redis` images, `mongo:7` for the upgrade import from the previous version, checksums, signature, SBOM and vulnerability report | `oras pull` |
+| `registry.meiksense.com/tasksense/mks-tasksense-offline:<version>` | The **offline bundle**: deployment files, the TaskSense image, `postgres:17-alpine`, the `replicas` profile's `caddy` and `redis` images, checksums, signature, SBOM and vulnerability report | `oras pull` |
 
 One pull-only robot account from us opens all three. What is public — on
 <https://github.com/meiksense/mks-tasksense-deployment/releases> — is the
 deployment repository itself: `mks-tasksense-deployment-<version>.tar.gz` (the
 files, no images), the chart `tasksense-<version>.tgz`, `SHA256SUMS`,
 `SHA256SUMS.sig` and `cosign.pub`.
-
-These are the packages of TaskSense 1.1.0 and later. The previous version
-(Node.js + MongoDB) is published under its own names
-(`ghcr.io/meiksense/tasksense`) and installed from its own repository,
-[github.com/meiksense/tasksense-deployment](https://github.com/meiksense/tasksense-deployment).
 
 Which path is yours:
 
@@ -177,11 +172,6 @@ the token is then part of the Helm release, readable by anyone who can read the
 release. A secret you
 create, or one from Vault / External Secrets, is the better choice for production.
 
-On an upgrade from the previous version the namespace already has a pull
-secret for the previous version's registry. Create the `meiksense-registry`
-secret above as well before `helm upgrade` — the new images come from
-`registry.meiksense.com` — and keep the old one until the upgrade is done.
-
 ### 2. The chart
 
 ```bash
@@ -191,9 +181,8 @@ helm install tasksense oci://registry.meiksense.com/tasksense/charts/tasksense \
 ```
 
 Expected: `Login Succeeded`, then `STATUS: deployed` and the chart's notes.
-The chart version always equals the application version. The chart is still
-named `tasksense`, so an in-place upgrade from the previous version keeps every
-resource and volume name. Verify the chart signature the same way as the image:
+The chart version always equals the application version. Verify the chart
+signature the same way as the image:
 
 ```bash
 cosign verify --key cosign.pub registry.meiksense.com/tasksense/charts/tasksense:1.1.0
@@ -223,7 +212,7 @@ Hosts the proxy must allow, during installation and upgrades only:
 | Host | For |
 | --- | --- |
 | `registry.meiksense.com` | Registry API, authentication, and the image layers |
-| `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` | The bundled `postgres:17-alpine` image; with the `replicas` profile `caddy` and `redis`; during the upgrade from the previous version, `mongo:7` (Docker Hub) |
+| `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` | The bundled `postgres:17-alpine` image; with the `replicas` profile `caddy` and `redis` |
 
 A running installation needs none of them.
 
@@ -245,9 +234,8 @@ docker login harbor.corp.internal
 Expected: one line per image copied —
 `harbor.corp.internal/tasksense/mks-tasksense:1.1.0`,
 `harbor.corp.internal/tasksense/postgres:17-alpine` and the `caddy` image —
-`redis` only with `bundled-redis` or `--with-redis`, `mongo` only with
-`--with-v1-tools` (or when the `.env` is still one of the previous version) — then the settings to
-put in `.env` (`--update-env` writes them for you).
+`redis` only with `bundled-redis` or `--with-redis` — then the settings to put
+in `.env` (`--update-env` writes them for you).
 
 It uses `skopeo` when it is installed, which keeps the multi-architecture
 index; without it, it falls back to pull/tag/push, which keeps only the
@@ -259,8 +247,7 @@ What each image is for, so you know why it is there:
 | --- | --- |
 | `mks-tasksense` | every TaskSense container |
 | `postgres:17-alpine` | the bundled database, **and** the throwaway container `backup.sh` runs `pg_dump` in for your own PostgreSQL — mirror it even if you bring your own database |
-| `caddy`, `redis` | `caddy` is the `replicas` profile's load balancer (`tasksense-lb`), mirrored always, so turning on `replicas` later needs no second trip to the boundary; `redis` is the kept-but-unused `bundled-redis` profile (`--with-redis`) |
-| `mongo:7` | only the upgrade from the previous version (`--with-v1-tools`): its MongoDB read during the import (`v1-mongo`) and its backup taken before it |
+| `caddy`, `redis` | `caddy` is the `replicas` profile's load balancer (`tasksense-lb`), mirrored always, so turning on `replicas` later needs no second trip to the boundary; `redis` is the optional, currently unused `bundled-redis` profile (`--with-redis`) |
 
 **Compose** — in `compose/.env`, these lines:
 
@@ -269,7 +256,6 @@ TASKSENSE_IMAGE=harbor.corp.internal/tasksense/mks-tasksense
 POSTGRES_IMAGE=harbor.corp.internal/tasksense/postgres
 CADDY_IMAGE=harbor.corp.internal/tasksense/caddy
 REDIS_IMAGE=harbor.corp.internal/tasksense/redis
-MONGO_IMAGE=harbor.corp.internal/tasksense/mongo        # the upgrade from the previous version only
 ```
 
 **Helm** — point the chart at the mirror:
@@ -286,7 +272,6 @@ repository path, so it expects the images at
 layout `helm-airgap-load.sh` (below) produces. That is **not** the layout
 `load-images.sh --registry` produces: for a cluster, mirror with
 `helm-airgap-load.sh`, or set the image repositories explicitly in your values.
-The upgrade from the previous version also runs a `mongodump` Job from `library/mongo:7`.
 
 Repeat the mirror for every upgrade, before running `upgrade.sh` or
 `helm upgrade`.
@@ -298,11 +283,11 @@ Repeat the mirror for every upgrade, before running `upgrade.sh` or
 ### Docker Compose: the offline bundle
 
 The bundle is one signed archive: the deployment files, the TaskSense image,
-`postgres:17-alpine`, the `replicas` profile's `caddy` and `redis`, `mongo:7`
-for the upgrade from the previous version, all for linux/amd64, a `VERSION` file, and the proof
-that it is ours. It holds the private images, so it is **not** on the public
-releases page; it is published privately next to the image and pulled with the
-**same robot account**, on any machine that has internet:
+`postgres:17-alpine`, the `replicas` profile's `caddy` and `redis`, all for
+linux/amd64, a `VERSION` file, and the proof that it is ours. It holds the
+private images, so it is **not** on the public releases page; it is published
+privately next to the image and pulled with the **same robot account**, on any
+machine that has internet:
 
 **1. Fetch it** (needs [ORAS](https://oras.land/docs/installation)):
 
@@ -369,9 +354,8 @@ No registry credentials are needed on that host — nothing there contacts a
 registry. `TASKSENSE_VERSION` in the bundle's `.env.example` is already the
 bundle's version.
 
-Upgrading an air-gapped installation of the previous version to 1.1.0 uses the
-same bundle; the
-steps are in [08-UPGRADE](08-UPGRADE.md#air-gapped-upgrades).
+Upgrading an air-gapped installation uses the new release's bundle; the steps
+are in [08-UPGRADE](08-UPGRADE.md#air-gapped-upgrades).
 
 > **The bundle carries `linux/amd64` images.** An image archive holds one
 > architecture, and the bundle picks the one datacentre servers run.
@@ -389,11 +373,9 @@ as above; with `--from-oci`, `helm registry login` too):
 ```
 
 It packs the chart, every image the chart can use — the application, the
-`postgres` image the backup Jobs run `pg_dump` from, and with `--with-v1-tools`
-the `mongo` image the upgrade from the previous version dumps the old database
-with — the OpenShift overlay, the loader and a manifest with image digests,
-all checksummed. `--version`, `--platform` (default `linux/amd64`) and
-`-o <dir>` change what and where;
+`postgres` image the backup Jobs run `pg_dump` from — the OpenShift overlay,
+the loader and a manifest with image digests, all checksummed. `--version`,
+`--platform` (default `linux/amd64`) and `-o <dir>` change what and where;
 `--from-oci` packs the published chart instead of the local one.
 
 Expected: ends with the bundle path,
@@ -445,7 +427,7 @@ shell profile; `install.sh` never writes it to disk itself.
 | --- | --- | --- |
 | `unauthorized: authentication required`, or the login is refused | Wrong username or token, an expired token, a `$` the shell expanded, or a stray newline | Log in again from a fresh copy: username in single quotes, token through `--password-stdin` |
 | Login succeeds, the pull says `denied` or `unauthorized` | Not logged in on this host, or the robot account has no access to this project | `docker login registry.meiksense.com` again; if it still fails, ask us to check the account's access |
-| `manifest unknown` | That version does not exist, or the image name is the previous version's (`tasksense`) | Check the releases page; `TASKSENSE_VERSION` must be a published version and `TASKSENSE_IMAGE` must point at `mks-tasksense` (or your mirror of it) |
+| `manifest unknown` | That version does not exist, or the image name is wrong | Check the releases page; `TASKSENSE_VERSION` must be a published version and `TASKSENSE_IMAGE` must point at `mks-tasksense` (or your mirror of it) |
 | Times out, no error | The daemon has no proxy configured (see above) | It does not read your shell's `HTTPS_PROXY` |
 | `no matching manifest for linux/...` | Unsupported architecture | We publish `amd64` and `arm64` |
 | `ImagePullBackOff` on Kubernetes | Pull secret missing in that namespace, or `global.imageRegistry` pointing where the images are not | `kubectl -n tasksense describe pod <pod>` names the image it tried |

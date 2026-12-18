@@ -23,9 +23,6 @@
 # compose/.env is never overwritten. If the archive's configuration differs
 # where it matters (STORAGE_SECRET), it is saved beside the backups for you to
 # reconcile, and the restore says so.
-#
-# Archives of the previous version (a mongodump) are refused — told by their
-# contents, never by the version number: they restore into that version only.
 
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -48,7 +45,6 @@ ARCHIVE="$(cd "$(dirname "${ARCHIVE}")" && pwd)/$(basename "${ARCHIVE}")"
 
 detect_runtime
 require_env_file
-migrate_legacy_env
 
 # The checksum backup.sh wrote beside it, when it is there: an archive that was
 # copied off-host and back is worth checking before it replaces anything.
@@ -77,10 +73,9 @@ manifest_value() {
 BACKUP_VERSION="$(manifest_value version)"; BACKUP_VERSION="${BACKUP_VERSION:-unknown}"
 BACKUP_DATE="$(manifest_value createdAt)"; BACKUP_DATE="${BACKUP_DATE:-unknown}"
 SRC_DB="$(manifest_value database)"; SRC_DB="${SRC_DB:-tasksense}"
-if [ -f "${STAGE}/mongodb.archive.gz" ] || [ "$(manifest_value engine)" != "postgresql" ]; then
-  die "${ARCHIVE} is a TaskSense ${BACKUP_VERSION} backup (MongoDB) — an archive of the previous version (Node.js + MongoDB); it restores into that version only" \
-      "To go back to the previous version with it: ./scripts/rollback.sh (after an upgrade from it), or its own restore.sh." \
-      "To bring its data into this version: ./scripts/upgrade.sh $(release_version) --from-v1, or ./scripts/import-v1.sh. docs/08-UPGRADE.md"
+if [ "$(manifest_value engine)" != "postgresql" ]; then
+  die "${ARCHIVE} was not taken by this backup.sh — its manifest names no PostgreSQL database" \
+      "Restore an archive that ./scripts/backup.sh wrote: ls -lt ${BACKUPS_DIR}"
 fi
 CONSISTENT="$(sed -n 's/.*"consistent": *\([a-z]*\).*/\1/p' "${STAGE}/manifest.json" 2>/dev/null | head -n1)"
 CURRENT_VERSION="$(env_value TASKSENSE_VERSION)"

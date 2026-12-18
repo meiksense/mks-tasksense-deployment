@@ -16,15 +16,6 @@ identity-provider outage should not lock you out of your own installation.
 What to ask your directory and IdP teams for, before the install window:
 [18-PRE-INSTALL-CHECKLIST](18-PRE-INSTALL-CHECKLIST.md#5-identity-ldaps-and-oidc).
 
-> **Upgrading from the previous version (Node.js + MongoDB): sign-in is
-> unchanged.** The directories in Admin →
-> Authentication, the `OIDC_*` variables, local passwords, sessions and
-> personal access tokens all carry over as they are stored. Nobody is signed
-> out and nobody has to reset a password. The one condition is
-> `STORAGE_SECRET`: the LDAP bind passwords were sealed under the previous
-> version's value and open in TaskSense 1.1.0 only under the same one
-> ([08-UPGRADE](08-UPGRADE.md#storage_secret-carries-over)).
-
 ---
 
 ## Active Directory / LDAP
@@ -276,7 +267,7 @@ deprovisioning delay; set it to what your access-control policy allows.
 
 For scripts and integrations rather than people. Created by each user in their
 profile, scoped, with an optional expiry. Only a SHA-256 hash is stored; the
-token is shown once. Tokens made in the previous version keep working after the upgrade.
+token is shown once.
 
 ```bash
 curl -H "Authorization: Bearer tsk_..." https://tasksense.corp.internal/api/v1/tasks

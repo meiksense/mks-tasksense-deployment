@@ -33,9 +33,6 @@ helm install tasksense oci://registry.meiksense.com/tasksense/charts/tasksense -
 - More than one API pod needs **ReadWriteMany** storage (ODF CephFS, NFS) or
   attachments in an object store — no Redis.
 
-Upgrading a release of the previous version (Node.js + MongoDB):
-[docs/08-UPGRADE.md](../docs/08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift).
-
 The full guide — steps with expected output, SCC checks, Routes with your own
 certificate, the cluster CA bundle, mirrors, monitoring, troubleshooting — is
 [docs/03-INSTALL-OPENSHIFT.md](../docs/03-INSTALL-OPENSHIFT.md). The wizard

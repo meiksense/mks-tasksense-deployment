@@ -50,7 +50,6 @@ run "lib helpers" ./tests/lib-helpers.sh
 run "compose topologies" ./tests/compose-topologies.sh
 run "preflight" ./tests/preflight-checks.sh
 run "lifecycle" ./tests/lifecycle.sh
-run "upgrade from the previous version" ./tests/upgrade-v1.sh
 run "release tools" ./tests/release-tools.sh
 run "draft" ./tests/draft.sh
 run "external db" ./tests/external-db.sh

@@ -12,9 +12,6 @@
 # replicas for several API processes behind a load balancer. The migrate step
 # runs first, every time; the app starts only once it has succeeded.
 #
-# A configuration of the previous version (Node.js + MongoDB) is refused here:
-# ./scripts/upgrade.sh <version> --from-v1.
-#
 # Safe to re-run: it starts what is not running and leaves existing data alone.
 
 # shellcheck source=lib.sh
@@ -26,14 +23,13 @@ for arg in "$@"; do
   case "${arg}" in
     --offline)        OFFLINE=1 ;;
     --skip-preflight) SKIP_PREFLIGHT=1 ;;
-    -h|--help)        sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                die "unknown option: ${arg}" "Run with --help." ;;
   esac
 done
 
 detect_runtime
 require_env_file
-migrate_legacy_env
 
 # POSTGRES_PASSWORD creates and addresses the bundled database. With your own
 # it is not used at all, and demanding it would mean inventing credentials for

@@ -11,7 +11,7 @@ metadata:
   name: {{ include "tasksense.suffixedName" (dict "root" $ "suffix" "worker") }}
   labels: {{- include "tasksense.labels" (dict "root" $ "component" "worker") | nindent 4 }}
 spec:
-  # Exactly one, as in the previous version.
+  # Exactly one.
   replicas: 1
   revisionHistoryLimit: 5
   selector:

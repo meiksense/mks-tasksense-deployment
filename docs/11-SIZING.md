@@ -131,21 +131,6 @@ memory and `shared_buffers` together, keeping the 25 % rule.
 
 ---
 
-## The upgrade from the previous version
-
-The upgrade from the previous version (Node.js + MongoDB) to TaskSense 1.1.0
-copies every workspace from MongoDB into PostgreSQL
-([08-UPGRADE](08-UPGRADE.md#the-import)). Plan for it:
-
-| | |
-| --- | --- |
-| PostgreSQL disk | comparable to the MongoDB data it replaces, plus the indexes. Measure it on a rehearsal rather than guessing. |
-| Time | about **1–1.5 hours for 2 million tasks and 40 million history rows** in one run; smaller installations take minutes. Rehearse on a copy to measure yours. |
-| Re-runs | the import is resumable at any batch, and a re-run over the same source copies only what changed — so a rehearsal followed by a final run keeps the cutover window short. |
-| Docker data root (Compose) | room for the previous version's backup `upgrade.sh` takes first (database dump + attachments + configuration), and for its MongoDB volume `tasksense-mongo-data`, which stays on disk untouched until you remove it. |
-
----
-
 ## What consumes what
 
 **Disk is attachments,** then the database. Estimate attachments as

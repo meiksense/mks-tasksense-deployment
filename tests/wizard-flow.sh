@@ -153,12 +153,12 @@ PG_PW="$(value_of "${OUT}" POSTGRES_PASSWORD)"
 uri_safe() { case "$1" in *[/:@?\#%+=]*) echo "contains a URL-reserved character" ;; *) echo ok ;; esac; }
 check "POSTGRES_PASSWORD generated" "ok" "$([ "${#PG_PW}" -ge 24 ] && echo ok || echo "only ${#PG_PW}")"
 # docker-compose.yml substitutes it into DATABASE_URL. base64 emits / + and =,
-# and a / there ends the host part of the URL — the previous version's MongoDB URI died on it.
+# and a / there ends the host part of the URL.
 check "and is safe to put inside a connection string" "ok" "$(uri_safe "${PG_PW}")"
 
-# Choosing LDAP writes NOTHING: there are no LDAP_* variables any more —
-# directory sign-in is configured inside the application. The wizard's whole
-# job here is to say where the setting moved.
+# Choosing LDAP writes NOTHING: there are no LDAP_* variables — directory
+# sign-in is configured inside the application. The wizard's whole job here is
+# to say where that is.
 check "no LDAP_URL written" "" "$(value_of "${OUT}" LDAP_URL)"
 check "no LDAP_BIND_DN written" "" "$(value_of "${OUT}" LDAP_BIND_DN)"
 check "no LDAP_BIND_PASSWORD written" "" "$(value_of "${OUT}" LDAP_BIND_PASSWORD)"
@@ -166,8 +166,6 @@ check "no LDAP_BIND_PASSWORD written" "" "$(value_of "${OUT}" LDAP_BIND_PASSWORD
 TRANSCRIPT="$(cat "${WORK}/transcript.txt" 2>/dev/null | tr -d '\r')"
 check "points the operator at Admin → Authentication" "1" \
   "$(printf '%s' "${TRANSCRIPT}" | grep -q 'Admin → Authentication' && echo 1 || echo 0)"
-check "and never asks about MongoDB" "0" \
-  "$(printf '%s' "${TRANSCRIPT}" | grep -ci 'mongo' || true)"
 
 # Declined sections leave nothing set.
 check "no mail configured" "" "$(value_of "${OUT}" SMTP_HOST)"
@@ -177,7 +175,6 @@ check "AI off" "off" "$(value_of "${OUT}" AGENT_DISPATCHER)"
 # Asked, with the recommended defaults offered.
 check "session lifetime: the 12-hour default" "12" "$(value_of "${OUT}" SESSION_TTL_HOURS)"
 check "API reference off" "false" "$(value_of "${OUT}" API_DOCS_ENABLED)"
-check "under its new name only" "" "$(value_of "${OUT}" SWAGGER_ENABLED)"
 
 # The profiles: the bundled database, and the example's sync worker kept — with
 # the runner that must go with it. No import worker: 1.1.0 has nothing for it.

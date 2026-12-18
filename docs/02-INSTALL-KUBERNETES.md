@@ -12,21 +12,14 @@ for what differs.
 | Helm | 3.14 or newer (3.8 is the floor for OCI charts; 3.14 adds `--reset-then-reuse-values`) |
 | PostgreSQL | **17**, **external** — from an operator, a managed service or your platform team. Connected directly or through PgBouncer in `session` mode only — [16-EXTERNAL-DATABASES](16-EXTERNAL-DATABASES.md) |
 | Storage | A storage class for the data volume (ReadWriteOnce; **ReadWriteMany** for the import worker, and for more than one API pod unless attachments live in an object store) |
-| Redis | **Not used by TaskSense.** The `redis.*` values are kept exactly as in the previous version (Node.js + MongoDB), for a possible later use; leave them empty |
+| Redis | **Not used by TaskSense.** The `redis.*` values are optional and currently unused; leave them empty |
 | Ingress | An ingress controller (ingress-nginx or F5 NGINX get their annotations automatically) |
 | Registry | A pull-only robot account from us (username + token), or your own mirror — [13-REGISTRY-ACCESS](13-REGISTRY-ACCESS.md) |
 | TaskSense | 1.1.0 or newer (chart `tasksense` 1.1.0) |
 
-> **Upgrading a release of the previous version (Node.js + MongoDB)?** It is
-> not a fresh install: the data moves from MongoDB to PostgreSQL, and the chart
-> refuses such a release unless you ask for that move explicitly. Follow
-> [08-UPGRADE › In place on Kubernetes and OpenShift](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift)
-> (or [side by side](08-UPGRADE.md#b-side-by-side)).
->
 > **Not in TaskSense 1.1.0:** the service desk, ITSM and ITAM (customer portal,
 > SLAs, queues, request types, assets). They are designed separately and come
-> in a later release; an installation that uses them stays on the previous
-> version until then ([08-UPGRADE](08-UPGRADE.md#what-is-not-in-tasksense-110)).
+> in a later release.
 
 ---
 
@@ -49,7 +42,7 @@ rate-limit counters as rows. What they do need is shared file storage: a
 | Object | What it is |
 |---|---|
 | Deployment `<release>` | The API (port 3000), `replicaCount` pods (1 by default), `WORKER_ROLE=all` (or `api` with the import worker) |
-| Deployment `<release>-sync` *(on by default)* | The Jira sync worker, `WORKER_ROLE=sync` — the Jira two-way sync and the Jira and Confluence migrations as they are ported. The API then runs with `JIRA_SYNC_RUNNER=external`. `jiraSync.enabled: false` turns it off |
+| Deployment `<release>-sync` *(on by default)* | The Jira sync worker, `WORKER_ROLE=sync` — the Jira two-way sync and the Jira and Confluence migrations, as they arrive in later releases. The API then runs with `JIRA_SYNC_RUNNER=external`. `jiraSync.enabled: false` turns it off |
 | Service `<release>-sync` *(with the sync worker)* | ClusterIP, port 3100: `/live`, `/ready` — probes only |
 | Deployment `<release>-automation` *(off by default)* | The automation worker, `WORKER_ROLE=automation` — automation rules, their scheduled sweeps and chains. Every other pod then runs with `AUTOMATION_RUNNER=external`. `automationWorker.enabled: true` turns it on |
 | Service `<release>-automation` *(with the automation worker)* | ClusterIP, port 3200: `/live`, `/ready` — probes only |
@@ -59,7 +52,6 @@ rate-limit counters as rows. What they do need is shared file storage: a
 | Job `<release>-migrate` (hook) | `tasksense-migrate up` — schema migrations, **before** the new pods start, on install and upgrade; first, in an init container, `tasksense-migrate prebuild` — a release's large indexes built `CONCURRENTLY` while the previous release serves ([08-UPGRADE](08-UPGRADE.md#large-indexes-built-before-the-outage)) |
 | Job `<release>-pre-upgrade-backup` (hook, opt-in) | `pg_dump -Fc` before the migrations of every upgrade |
 | CronJob `<release>-backup` *(opt-in)* | Nightly `pg_dump -Fc` |
-| Hook Jobs of the upgrade from the previous version *(only with `upgrade.fromV1`)* | Configuration copies, the previous version's `mongodump`, the import — [08-UPGRADE](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift) |
 | PVC `<release>-data` | Attachments, upload staging (`TMPDIR`), the application's own snapshots — mounted at `/app/data`. Kept on uninstall |
 | PVC `<release>-backups` *(opt-in)* | The dumps. Kept on uninstall |
 | ConfigMap `<release>-env` | Every non-secret setting, explicitly — `kubectl get cm` shows what runs |
@@ -140,7 +132,7 @@ your database backups and delete the file (`shred -u tasksense-secrets.env`).
 | Key | | |
 |---|---|---|
 | `DATABASE_URL` | required | `postgres://user:password@host:5432/database?sslmode=verify-full&sslrootcert=/certs/<ca>.pem`. Percent-encode `/ : @ ? # [ ] %` in the password — a hex password (`openssl rand -hex 24`) needs none. The host is PostgreSQL itself, or PgBouncer in `session` mode — never transaction pooling ([16](16-EXTERNAL-DATABASES.md#connection-pooling-and-pgbouncer)) |
-| `STORAGE_SECRET` | required | ≥ 32 characters. Encrypts stored provider credentials. **Not recoverable** — back it up with the database. **Upgrading from the previous version: the same value as there** ([08](08-UPGRADE.md#storage_secret-carries-over)) |
+| `STORAGE_SECRET` | required | ≥ 32 characters. Encrypts stored provider credentials. **Not recoverable** — back it up with the database. |
 | `METRICS_TOKEN` | with `metrics.enabled` | Bearer token for `/api/v1/metrics` (`openssl rand -hex 32`) |
 | `LICENSE_KEY` | optional | Your licence, if you keep it in configuration. Otherwise paste it into Admin → Licence after the first sign-in, which wins over this key ([14-LICENSING](14-LICENSING.md)) |
 | `OIDC_CLIENT_SECRET` | with OIDC | [05-IDENTITY](05-IDENTITY.md) |
@@ -255,7 +247,6 @@ something broken, and names the value to change. Among them:
 | a short `storageSecret` | `storageSecret must be at least 32 characters …` |
 | `config.agentExecutor: on` | `… this chart always renders AGENT_EXECUTOR=off …` |
 | metrics without a token | `metrics.token is required when metrics.enabled …` |
-| against a live release of the previous version (its ConfigMap names MongoDB), without `upgrade.fromV1` (and the other `upgrade.*` guards) | the move from MongoDB must be asked for — [08-UPGRADE](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift) |
 
 ### Step 5 — Install
 
@@ -398,10 +389,9 @@ on uninstall too) until you delete it.
 On by default (`jiraSync.enabled: true`). The Jira two-way sync and the Jira
 and Confluence migrations over the API run in this pod (`<release>-sync`)
 instead of the API, so reading a whole Jira site never shares memory with the
-people using the product. These are **being ported**: the sync worker is in
-place and runs them as they arrive — the release notes of your version say what
-is there. Until an administrator connects Jira it only answers its
-probes.
+people using the product. These **come in a later release**: the sync worker is
+in place and runs them as they arrive — the release notes of your version say
+what is there. Until an administrator connects Jira it only answers its probes.
 
 - **Storage.** It writes Jira attachments into the workspace's storage. With
   the local provider that is the data claim:
@@ -486,8 +476,8 @@ networkPolicy:
 ```
 
 With PgBouncer in front, the rule names PgBouncer's address and port instead.
-`networkPolicy.redis.*` is kept from the previous version and only renders with
-Redis configured; TaskSense needs no Redis egress.
+`networkPolicy.redis.*` only renders with Redis configured (optional, currently
+unused); TaskSense needs no Redis egress.
 
 ---
 
@@ -600,9 +590,7 @@ dump — see [Rollback](#rollback) — and delete the Job.
 
 ## Upgrade
 
-From one release of TaskSense 1.1.0 or later to the next. **From the previous
-version (Node.js + MongoDB)** the procedure is different — the data moves from
-MongoDB to PostgreSQL: [08-UPGRADE › In place on Kubernetes and OpenShift](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift).
+From one release to the next.
 
 1. Read the release notes. Versions may be skipped: migrations apply in order.
    Downgrades are not supported — see [Rollback](#rollback).
@@ -663,11 +651,6 @@ Expected: `Rollback was a success! Happy Helming!`; `/api/v1/version` reports
 the older version and `helm test` passes. If the upgrade ran no migration
 (the schema version in the migrate log did not change), step 2 is unnecessary.
 
-Rolling a TaskSense 1.1.0 release back to the previous version (Node.js +
-MongoDB) is a different procedure — the previous version comes back on its
-untouched MongoDB:
-[08-UPGRADE › Rolling back to the previous version](08-UPGRADE.md#rolling-back-to-the-previous-version).
-
 ---
 
 ## Air-gapped install
@@ -679,12 +662,11 @@ release tag, signed in to `registry.meiksense.com`:
 scripts/helm-airgap-bundle.sh --version 1.1.0
 ```
 
-Expected: `==> …/dist/tasksense-helm-airgap-1.1.0.tar.gz` and its `.sha256`. The
-bundle holds the chart package, `values-openshift.yaml`, the TaskSense image,
-the `postgres` image the backup Jobs use, and — with `--with-v1-tools` —
-`mongo` for the upgrade import from the previous version (linux/amd64; `--platform` to change), a manifest with image
-digests and SHA-256 checksums. `--from-oci` bundles the published chart instead
-of the checkout.
+Expected: `==> …/dist/tasksense-helm-airgap-1.1.0.tar.gz` and its `.sha256`.
+The bundle holds the chart package, `values-openshift.yaml`, the TaskSense
+image, the `postgres` image the backup Jobs use (linux/amd64; `--platform` to
+change), a manifest with image digests and SHA-256 checksums. `--from-oci`
+bundles the published chart instead of the checkout.
 
 Inside the network, signed in to your registry (`docker login`, `podman login`
 or `skopeo login` — any of the three works):
@@ -765,8 +747,8 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | Value | Default | Environment / effect |
 |---|---|---|
 | `appUrl` | — (required) | `APP_URL`; its origin → `CORS_ALLOWED_ORIGINS`; default Ingress/Route host |
-| `databaseUrl` | — (required without `existingSecret`) | `DATABASE_URL` **(S)** — replaces the previous version's `mongodbUri` |
-| `storageSecret` | — (required without `existingSecret`) | `STORAGE_SECRET` **(S)**, ≥ 32 characters; from the previous version, the same value |
+| `databaseUrl` | — (required without `existingSecret`) | `DATABASE_URL` **(S)** |
+| `storageSecret` | — (required without `existingSecret`) | `STORAGE_SECRET` **(S)**, ≥ 32 characters |
 | `firstAdminEmail` | `""` | `FIRST_ADMIN_EMAIL` (first install) |
 | `licenseKey` | `""` | `LICENSE_KEY` **(S)** |
 | `existingSecret` | `""` | Secret with the **(S)** keys |
@@ -783,10 +765,7 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | `terminationGracePeriodSeconds` | `45` | API drain time; at least `preStopSleepSeconds` + 20 when the sleep applies |
 | `config.database.maxConns` / `minConns` | the application's `20` / `2` | `DB_MAX_CONNS` / `DB_MIN_CONNS` — the pool of each process; budget: [16](16-EXTERNAL-DATABASES.md#the-connection-budget) |
 | `config.database.statementTimeout` / `connectTimeout` | the application's `30s` / `30s` | `DB_STATEMENT_TIMEOUT` / `DB_CONNECT_TIMEOUT` |
-| `redis.*` | empty | Kept exactly as in the previous version (`url`, `existingSecret`, `sentinels`, …) but **not used by TaskSense** — kept for a possible later use. TaskSense only checks that a `REDIS_URL`, if set, is a `redis://` or `rediss://` URL |
-| `upgrade.fromV1` | `false` | The in-place upgrade of a release of the previous version (Node.js + MongoDB): hook Jobs copy the configuration, dump its MongoDB, migrate and import. Set it back to `false` afterwards — [08-UPGRADE](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift) |
-| `upgrade.mongodbUri` / `mongodbDatabase` | `""` / `tasksense` | The previous version's MongoDB to import from (or `MONGODB_URI` in `existingSecret` — the previous version's Secret already has it) |
-| `upgrade.backupMongo` / `importData` / `acceptFindings` / `allowRunningV1` | `true` / `true` / `false` / `false` | The previous version's `mongodump` to the backups volume first; run the import; go on despite blocking preflight findings; allow its API pods still running |
+| `redis.*` | empty | Optional and currently unused (`url`, `existingSecret`, `sentinels`, …): **TaskSense does not use Redis**. TaskSense only checks that a `REDIS_URL`, if set, is a `redis://` or `rediss://` URL |
 | `worker.enabled` | `false` | Import worker; API gets `WORKER_ROLE=api` |
 | `worker.heapMb` / `worker.resources` | see `values.yaml` | Import worker `GOMEMLIMIT` and pod resources |
 | `jiraSync.enabled` | `true` | The sync worker Deployment and Service; API gets `JIRA_SYNC_RUNNER=external` (`inline` when `false`) |
@@ -799,7 +778,7 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | `automationWorker.heapMb` | see `values.yaml` | Automation worker `GOMEMLIMIT` |
 | `automationWorker.port` | `3200` | `AUTOMATION_WORKER_PORT`: `/live`, `/ready` |
 | `config.sessionTtlHours` | `12` | `SESSION_TTL_HOURS` (app default 720; 0 = never) |
-| `config.apiDocsEnabled` | unset: renders `false` | `API_DOCS_ENABLED` — the API reference at `/api-docs`. The previous version called it `config.swaggerEnabled`, which is still honoured while this is unset (the install notes ask you to rename it) |
+| `config.apiDocsEnabled` | unset: renders `false` | `API_DOCS_ENABLED` — the API reference at `/api-docs` |
 | `config.ownerEmails` | `""` | `OWNER_EMAILS` — keep empty |
 | `config.agentDispatcher` | `"off"` | `AGENT_DISPATCHER` |
 | — | — | `AGENT_EXECUTOR` is always `off`; setting `config.agentExecutor` fails |
@@ -817,7 +796,7 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | `config.smtp.ignoreTls` / `tlsRejectUnauthorized` | `false` / `true` | `SMTP_IGNORE_TLS` / `SMTP_TLS_REJECT_UNAUTHORIZED` (rendered only when not the default) |
 | `config.smtp.pass` | `""` | `SMTP_PASS` **(S)** |
 | `config.emailFrom` | `""` | `EMAIL_FROM` |
-| `logging.format` / `level` | `json` / see `values.yaml` | `LOG_FORMAT` / `LOG_LEVEL` (`debug`, `info`, `warn`, `error`; the previous version's `verbose`, `log`, `fatal` are read as `debug`, `info`, `error`) |
+| `logging.format` / `level` | `json` / see `values.yaml` | `LOG_FORMAT` / `LOG_LEVEL` (`debug`, `info`, `warn`, `error`) |
 | `metrics.enabled` / `token` | `false` / `""` | `METRICS_ENABLED` / `METRICS_TOKEN` **(S)** |
 | `metrics.serviceMonitor.enabled` | `false` | Prometheus Operator ServiceMonitor |
 | `extraEnv` / `extraEnvFrom` | `{}` / `[]` | Anything else (chart-owned names are refused) |
@@ -829,7 +808,7 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | `migrations.backupBeforeUpgrade` | `true` | Pre-upgrade dump (needs `backup.enabled`) |
 | `migrations.prebuild.enabled` | `true` | The migration Job's init container `tasksense-migrate prebuild`; `false` → the migrations build their large indexes in their transactions (also for an image older than the command) |
 | `migrations.activeDeadlineSeconds` / `ttlSecondsAfterFinished` / `backoffLimit` | `7200` / `86400` / `0` | The deadline covers the pre-build and the migration together |
-| `persistence.enabled` / `accessMode` / `size` / `storageClass` / `existingClaim` | `true` / `ReadWriteOnce` / `50Gi` / `""` / `""` | Data volume, mounted at `/app/data` (the previous version: `/app/api/data` — the same claim, the same files) |
+| `persistence.enabled` / `accessMode` / `size` / `storageClass` / `existingClaim` | `true` / `ReadWriteOnce` / `50Gi` / `""` / `""` | Data volume, mounted at `/app/data` |
 | `backup.enabled` / `schedule` / `timeZone` / `retentionDays` / `suspend` | `false` / `0 2 * * *` / `""` / `30` / `false` | |
 | `backup.image.repository` / `tag` | `postgres` / `17` | `pg_dump`; through `global.imageRegistry` |
 | `backup.persistence.size` / `storageClass` / `accessMode` / `existingClaim` | `50Gi` / `""` / `ReadWriteOnce` / `""` | Backups volume (kept) |
@@ -840,19 +819,13 @@ Environment variables are documented one by one in [17-ENVIRONMENT](17-ENVIRONME
 | `ingress.annotations` / `streamAnnotations` / `uploadAnnotations` | `{}` | |
 | `route.enabled` / `host` / `tls` / `annotations` | `false` / appUrl's host / edge + Redirect / `{}` | OpenShift |
 | `networkPolicy.enabled` / `egressCIDRs` / `extraEgress` / `ingressNamespaceSelectors` | `false` / `[]` / `[]` / `[]` | PostgreSQL (5432) goes in `egressCIDRs` or `extraEgress` |
-| `networkPolicy.redis.*` | as in the previous version | Rendered only with Redis configured; not needed by TaskSense |
+| `networkPolicy.redis.*` | see `values.yaml` | Rendered only with Redis configured (optional, currently unused); not needed by TaskSense |
 | `global.imageRegistry` | `""` | Mirror host for every image |
 | `image.repository` / `tag` / `digest` | `registry.meiksense.com/tasksense/mks-tasksense` / appVersion / `""` | |
 | `imagePullSecrets` | `[meiksense-registry]` | |
 | `imageCredentials.create` / `registry` / `username` / `password` | `false` / `registry.meiksense.com` / `""` / `""` | Chart-rendered pull secret; `username` (your robot account) is required with `create: true` |
 | `openshift.enabled` | `""` (detect) | Force the OpenShift posture |
 | `podSecurityContext` | `{}` | Kubernetes uid/fsGroup overrides |
-
-Removed since the previous version's chart: `mongodbUri` (now `databaseUrl`;
-the Secret key `MONGODB_URI` → `DATABASE_URL`), every `config.mongodb*` value,
-`config.rateLimitStore` (TaskSense always counts in PostgreSQL),
-`config.jiraBackupMaxGb` and `config.jiraBackupRetentionDays` (the Jira backup
-import is not in 1.1.0), and the `prepare-data` init container.
 
 ---
 

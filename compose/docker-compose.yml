@@ -29,14 +29,6 @@
 #   worker    (profile import-worker)  imports, nothing user-facing
 #             (WORKER_ROLE=worker).
 #
-# Only for the upgrade from the previous version (Node.js + MongoDB;
-# scripts/upgrade.sh --from-v1, import-v1.sh):
-#
-#   mongo         (profile v1-mongo)  its bundled MongoDB on its own volume,
-#                 started read for the import and stopped again. Nothing writes
-#                 to it: rolling back finds it exactly as that version left it.
-#   mongo-import  (profile v1-import)  one-shot `tasksense-mongo-import`.
-#
 # TaskSense keeps no state in a process: sessions, sign-in tickets, rate-limit
 # counters, live-update fan-out (LISTEN/NOTIFY) and the background queue (an
 # outbox) are in PostgreSQL. Several API processes are the replicas profile —
@@ -68,8 +60,7 @@ x-tasksense: &tasksense
   logging: *logging
   volumes:
     # Uploads, the nightly in-app archives and the staging directory for large
-    # uploads (TMPDIR below). The same volume the previous version used (it was mounted at
-    # /app/api/data there): an upgrade keeps every attachment.
+    # uploads (TMPDIR below). An upgrade keeps it, and with it every attachment.
     - app-data:/app/data
     # Your internal CA, for PostgreSQL TLS, SMTP, OIDC and an LLM gateway.
     # Read-only, and empty unless you put something there — see certs/README.md.
@@ -100,10 +91,10 @@ x-tasksense: &tasksense
 # data volume.
 #
 # SSL_CERT_DIR: every certificate under /certs (compose/certs) is trusted in
-# addition to the system roots — what NODE_EXTRA_CA_CERTS did in the previous version.
+# addition to the system roots.
 #
-# GOMEMLIMIT: the Go runtime's soft memory limit, from APP_HEAP_MB (the previous
-# version's name). Keep it at about 80% of APP_MEMORY_LIMIT.
+# GOMEMLIMIT: the Go runtime's soft memory limit, from APP_HEAP_MB. Keep it at
+# about 80% of APP_MEMORY_LIMIT.
 x-stack-env: &stack-env
   DEPLOYMENT_MODE: onprem
   APP_ENV: production
@@ -307,75 +298,8 @@ services:
           cpus: "${WORKER_CPU_LIMIT:-2}"
           memory: ${WORKER_MEMORY_LIMIT:-4g}
 
-  # ── The upgrade from the previous version only ────────────────────────────
-  # Its bundled MongoDB, exactly as it defined it, on the volume it wrote: scripts/upgrade.sh --from-v1 and scripts/import-v1.sh start it for
-  # the import and stop it afterwards. Never in COMPOSE_PROFILES.
-  mongo:
-    image: ${MONGO_IMAGE:-mongo}:${MONGO_VERSION:-7}
-    container_name: tasksense-mongo
-    profiles: ["v1-mongo"]
-    restart: "no"
-    command: ["--auth", "--bind_ip_all", "--wiredTigerCacheSizeGB", "${MONGO_CACHE_GB:-1}"]
-    environment:
-      # Read by MongoDB only when it creates an EMPTY volume — never here, where
-      # the volume is the previous version's. They are what the import signs in with.
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-}
-    volumes:
-      - mongo-data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--norc", "--eval", "db.adminCommand('ping').ok"]
-      interval: 10s
-      timeout: 5s
-      start_period: 30s
-      retries: 6
-    stop_grace_period: 60s
-    security_opt:
-      - no-new-privileges:true
-    deploy:
-      resources:
-        limits:
-          cpus: "${MONGO_CPU_LIMIT:-2}"
-          memory: ${MONGO_MEMORY_LIMIT:-2g}
-    logging: *logging
-
-  # `docker compose run --rm mongo-import preflight|load|reconcile …` — the
-  # scripts pass the flags. It reads MONGODB_URI (yours, or the previous
-  # version's bundled MongoDB's) and MONGODB_DB, and STORAGE_SECRET, which must
-  # be the previous version's. Its
-  # target is --pg-url, which the scripts pass without the password (that
-  # travels as PGPASSWORD); without the flag it is DATABASE_URL below.
-  mongo-import:
-    <<: *tasksense
-    container_name: tasksense-mongo-import
-    profiles: ["v1-import"]
-    restart: "no"
-    entrypoint: ["tasksense-mongo-import"]
-    command: ["--help"]
-    environment:
-      <<: *stack-env
-      MONGODB_URI: ${MONGODB_URI:-mongodb://${MONGO_USER:-}:${MONGO_PASSWORD:-}@mongo:27017/?authSource=admin}
-      MONGODB_DB: ${MONGODB_DB:-tasksense}
-      GOMEMLIMIT: ${WORKER_HEAP_MB:-3072}MiB
-    healthcheck:
-      disable: true
-    depends_on:
-      <<: *postgres-ready
-      mongo:
-        condition: service_healthy
-        required: false
-    deploy:
-      resources:
-        limits:
-          cpus: "${WORKER_CPU_LIMIT:-2}"
-          memory: ${WORKER_MEMORY_LIMIT:-4g}
-
 volumes:
   app-data:
     name: tasksense-app-data
   postgres-data:
     name: tasksense-postgres-data
-  # The previous version's database. TaskSense never writes to it; kept for the
-  # import and for a rollback to that version.
-  mongo-data:
-    name: tasksense-mongo-data

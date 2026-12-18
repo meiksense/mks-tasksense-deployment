@@ -1,11 +1,7 @@
 # AI features on an internal model
 
 Optional, and off unless you configure them. Everything else in TaskSense works
-without them. Applies to **TaskSense 1.1.0** and later; nothing here changed
-from the previous version (Node.js + MongoDB), and a provider connected there
-carries over with its key as long as `STORAGE_SECRET` is the previous version's
-value
-([08-UPGRADE](08-UPGRADE.md#storage_secret-carries-over)).
+without them. Applies to **TaskSense 1.1.0** and later.
 
 **No data leaves your network.** You point the product at a model endpoint you
 host; nothing is sent to us or to any model vendor. Prompts contain task text

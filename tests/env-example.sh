@@ -4,12 +4,12 @@
 #
 #   tests/env-example.sh
 #
-# The previous version shipped `LOG_LEVEL=info` while the application of the day had no such
-# level, so the file we tell operators to copy produced a system that would not
-# start — and the wizard, which renders from that file, produced the same.
-# Nothing compared the two.
+# A value in the example the application does not accept — a log level it has
+# no name for, say — means the file we tell operators to copy produces a
+# system that will not start, and the wizard, which renders from that file,
+# produces the same. Something has to compare the two.
 #
-# Nothing could have: the only authority on which values are valid is the
+# Only the image can tell: the only authority on which values are valid is the
 # application's configuration parser, and that is in the image. So this asks
 # the image — the version compose/.env.example pins — through
 # `tasksense-migrate version`, which loads the whole configuration exactly as

@@ -4,11 +4,8 @@ Written for a security review. It describes what the software does, where the
 boundaries are, and how to verify the claims rather than take them on trust.
 Where something is *not* implemented, it says so.
 
-Applies to **TaskSense 1.1.0** and later, and these deployment files. TaskSense
-1.1.0 is the same product as the previous version (Node.js + MongoDB) with a new
-server — written in Go, on PostgreSQL 17 instead of MongoDB.
-The web interface, the API, the sign-in methods and the stored credential
-formats are unchanged; what changed for a reviewer is below.
+Applies to **TaskSense 1.1.0** and later, and these deployment files. The
+server is written in Go and keeps its data in PostgreSQL 17.
 
 - [What runs, and where it can reach](#what-runs-and-where-it-can-reach)
 - [Verifying "no external calls"](#verifying-no-external-calls)
@@ -41,7 +38,6 @@ does.
 | **Import worker** (optional) | `tasksense-worker`, `WORKER_ROLE=worker` | port 3200: `/live` and `/ready` only | PostgreSQL; the data volume |
 | **Automation worker** (Helm, optional) | `tasksense-worker`, `WORKER_ROLE=automation` | port 3200: `/live` and `/ready` only | PostgreSQL; the targets of rules' web requests |
 | **PostgreSQL** (Compose, optional) | `postgres:17-alpine` | nothing published; internal Compose network only | nothing |
-| **MongoDB 7** (Compose profile `v1-mongo`, upgrade only) | `mongo:7`, on the previous version's volume | nothing published | nothing; read by the importer during the upgrade from the previous version (Node.js + MongoDB), then stopped |
 
 The API serves both the REST API and the web interface from one port: one
 origin, no cross-origin requests, no second web server.
@@ -111,10 +107,6 @@ sudo iptables -I OUTPUT -m owner --uid-owner 1001 ! -d 10.0.0.0/8,172.16.0.0/12,
 An optional second step by e-mailed code can be required at sign-in (Admin →
 Authentication → Sign-in verification); it needs a working mail channel. SAML
 and SCIM are **not implemented** ([known limitations](#known-limitations)).
-
-The formats are those of the previous version — the password hashes, session and token hashes
-and sealed credentials are carried over as stored by the upgrade, so nobody is
-signed out and no password has to be reset.
 
 ### Directory sign-in, in detail
 
@@ -247,7 +239,7 @@ segment.
 
 | Data | Protection |
 | --- | --- |
-| Stored credentials — LDAP bind passwords, the SMTP relay password, object-storage keys, model-provider keys, outgoing-webhook signing secrets, Jira API tokens | AES-256-GCM; one key per purpose, derived with scrypt from `STORAGE_SECRET`. Same format as the previous version |
+| Stored credentials — LDAP bind passwords, the SMTP relay password, object-storage keys, model-provider keys, outgoing-webhook signing secrets, Jira API tokens | AES-256-GCM; one key per purpose, derived with scrypt from `STORAGE_SECRET` |
 | Local passwords | scrypt, per-account salt |
 | Session tokens, personal access tokens, URL tickets, password-reset tokens, inbound-mail and automation-hook tokens | SHA-256; the token itself is never stored |
 | **Everything else** — tasks, documents, comments, attachments, audit history | **Not encrypted by the application** |
@@ -260,10 +252,8 @@ object store that encrypts. On your own PostgreSQL that is your DBAs' layer.
 
 `STORAGE_SECRET` must be at least 32 characters; on-premise the application
 refuses to start without it. There is no re-encryption tool: rotating it means
-re-entering the stored credentials. On an upgrade from the previous version it must be
-its value, or every credential above stops opening
-([08-UPGRADE](08-UPGRADE.md#storage_secret-carries-over)). Back it up
-separately from the backups that contain it.
+re-entering the stored credentials. Back it up separately from the backups that
+contain it.
 
 ---
 
@@ -329,9 +319,6 @@ acceptance criteria — a single structured completion per step, no tools.
 | --- | --- | --- |
 | `/api-docs` | The API reference: the endpoint list, `openapi.json` and the integration guides | Reachable without sign-in while `API_DOCS_ENABLED` is on — the application's default. `API_DOCS_ENABLED=false`, the value in `.env.example` and the chart, answers `404` for everything under it |
 | `/docs` | The product guide | Reachable without sign-in |
-
-The previous version's interactive API browser at `/api/v1/swagger` is not
-served; the API reference at `/api-docs` replaces it.
 
 Neither grants access — every API call still needs a credential — but a
 reference publishes the API surface. If your policy treats it as
@@ -426,7 +413,7 @@ pull-only robot account whose token can be revoked at any time
 Before going live:
 
 - [ ] Image (and chart) signature verified; key fingerprint compared out-of-band
-- [ ] `STORAGE_SECRET` generated with `openssl rand -base64 32` (or, on an upgrade, the previous version's value), stored in the vault separately from the backups
+- [ ] `STORAGE_SECRET` generated with `openssl rand -base64 32`, stored in the vault separately from the backups
 - [ ] `POSTGRES_PASSWORD` generated (bundled), or a dedicated PostgreSQL account that owns only the `tasksense` database, over TLS (`sslmode=verify-full`)
 - [ ] `compose/.env` mode `600`, owned by the service account, in no repository (`preflight.sh` warns)
 - [ ] TLS on the reverse proxy with a certificate your clients trust; proxy logs without query strings

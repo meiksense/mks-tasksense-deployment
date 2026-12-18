@@ -1,6 +1,6 @@
 # CI: every optional feature at once — operator-managed Secret, air-gap
 # registry + digest-pinned postgres, worker on RWX, backups with pre-upgrade dump,
-# Ingress (two hosts, the previous version's chart 1.0 host form, cert-manager), NetworkPolicy,
+# Ingress (two hosts: a string and a {host, paths} map; cert-manager), NetworkPolicy,
 # metrics + ServiceMonitor, CA from an existing ConfigMap + client cert Secret,
 # extra volumes/env, OIDC + SMTP, pull credentials rendered by the chart.
 global:
@@ -44,7 +44,7 @@ config:
   apiDocsEnabled: false
   agentDispatcher: off
   egressAllowlist: [gitlab.corp.internal, llm-gateway.corp.internal]
-  corsAllowedOrigins: https://tasksense-legacy.corp.internal
+  corsAllowedOrigins: https://tasks.corp.internal
   reportsMaxTasks: 1000000
   oidc:
     issuer: https://adfs.corp.internal/adfs
@@ -94,7 +94,7 @@ ingress:
   className: nginx
   hosts:
     - tasksense.corp.internal
-    - host: tasksense-legacy.corp.internal
+    - host: tasks.corp.internal
       paths:
         - path: /
           pathType: Prefix
@@ -103,7 +103,7 @@ ingress:
     nginx.ingress.kubernetes.io/whitelist-source-range: 10.0.0.0/8
   tls:
     - secretName: tasksense-tls
-      hosts: [tasksense.corp.internal, tasksense-legacy.corp.internal]
+      hosts: [tasksense.corp.internal, tasks.corp.internal]
 networkPolicy:
   enabled: true
   egressCIDRs: [10.20.0.0/16, 10.30.5.0/24]

@@ -73,9 +73,9 @@ probe_env_file() {
   } >> "${out}"
 }
 
-# An image without tasksense-migrate is not one of TaskSense 1.1.0 or later
-# (the previous version's image has none). Installing it is not
-# this wizard's business, but saying why the checks did not run is.
+# An image without tasksense-migrate is not a TaskSense image — a wrong
+# TASKSENSE_IMAGE, say. Installing it is not this wizard's business, but saying
+# why the checks did not run is.
 probe_supported() {
   "${RUNTIME}" image inspect "$1" >/dev/null 2>&1 || return 1
   "${RUNTIME}" run --rm --network none --entrypoint tasksense-migrate "$1" --help >/dev/null 2>&1
@@ -115,7 +115,7 @@ probe_run() {
   probe_env_file "${candidate}" "${envfile}"
 
   if ! probe_supported "${image}"; then
-    warn "${image} has no tasksense-migrate — it is not an image of TaskSense 1.1.0 or later, so nothing could be checked"
+    warn "${image} has no tasksense-migrate — it is not a TaskSense image, so nothing could be checked"
     note "the installation will go ahead; a wrong database setting will show at the first start instead"
     rm -f "${envfile}"
     return 0

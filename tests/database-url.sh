@@ -8,15 +8,15 @@
 #
 #   DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/…
 #
-# The previous version learned what happens otherwise: its wizard generated the database
-# password with `openssl rand -base64 24`, and base64 emits `+`, `/` and `=`. A
-# URL reads `/` as structure, so the driver refused the whole string before
-# opening a socket. Two in three generated passwords contained one, so most
-# installations died at first boot, and the message named neither the setting
-# nor the fact that we chose the value.
+# What happens otherwise: a wizard that generates the database password with
+# `openssl rand -base64 24` gets `+`, `/` and `=` from base64. A URL reads `/`
+# as structure, so the driver refuses the whole string before opening a
+# socket. Two in three such passwords contain one, so most installations would
+# die at first boot, with a message that names neither the setting nor the
+# fact that we chose the value.
 #
-# Nothing caught it because the wizard cannot connect to a bundled database
-# that does not exist yet. That is still true, and it is why this asks a
+# Nothing catches it at install time, because the wizard cannot connect to a
+# bundled database that does not exist yet. That is why this asks a
 # different question — not "does it connect?" but "would the application even
 # accept the address we built?".
 
@@ -55,7 +55,7 @@ check "none of ${DRAWS} generated passwords contain a URL-reserved character" "0
 count="$(printf '%s\n' "${PASSWORDS}" | grep -c '^[0-9a-f]\{48\}$' || true)"
 check "all ${DRAWS} are 48 hex characters, and none is empty" "${DRAWS}" "${count}"
 
-# The old generator, for contrast — so this test documents what it is defending
+# A base64 generator, for contrast — so this test documents what it is defending
 # against rather than merely asserting the present behaviour.
 OLD="$(for _ in $(seq 1 "${DRAWS}"); do openssl rand -base64 24 | tr -d '\n'; printf '\n'; done)"
 old_unsafe="$(printf '%s\n' "${OLD}" | grep -c '[/+=]' || true)"

@@ -20,26 +20,18 @@
 #                         version this bundle was released with)
 #   --postgres-version T  the PostgreSQL tag (default: POSTGRES_VERSION in .env,
 #                         else 17-alpine)
-#   --with-v1-tools       also MongoDB (--mongo-version M, default MONGO_VERSION
-#                         in .env, else 7): only the upgrade from the previous
-#                         version needs it — its database is read for the
-#                         import and dumped for its backup. Included on its own
-#                         when the configuration here is the previous version's,
-#                         or names its database (MONGO_PASSWORD / MONGODB_URI).
-#   --with-redis          also Redis. Kept from the previous version and not
-#                         used by TaskSense; included on its own when COMPOSE_PROFILES has
+#   --with-redis          also Redis. Optional and currently unused by TaskSense;
+#                         included on its own when COMPOSE_PROFILES has
 #                         bundled-redis.
 #   --dir DIR             where the image archives are (default ./images)
 #   --update-env          also write TASKSENSE_IMAGE, POSTGRES_IMAGE, CADDY_IMAGE
-#                         (and REDIS_IMAGE, MONGO_IMAGE when copied) into
-#                         compose/.env
+#                         (and REDIS_IMAGE when copied) into compose/.env
 #
 # The images land as <registry>/mks-tasksense:<version>, <registry>/postgres:<tag>,
-# <registry>/caddy:<tag> (and <registry>/redis:<tag>, <registry>/mongo:<tag>) —
-# what TASKSENSE_IMAGE, POSTGRES_IMAGE, CADDY_IMAGE (REDIS_IMAGE, MONGO_IMAGE)
-# =<registry>/<name> point at. Caddy is copied always, though only the replicas
-# profile runs it: a mirror missing it is found out the day someone turns that
-# profile on. The Caddy and Redis tags are CADDY_VERSION and REDIS_VERSION in
+# <registry>/caddy:<tag> (and <registry>/redis:<tag>) — what TASKSENSE_IMAGE,
+# POSTGRES_IMAGE, CADDY_IMAGE (REDIS_IMAGE) =<registry>/<name> point at. Caddy
+# is copied always, though only the replicas profile runs it: a mirror missing
+# it is found out the day someone turns that profile on. The Caddy and Redis tags are CADDY_VERSION and REDIS_VERSION in
 # .env, else the ones docker-compose.replicas.yml defaults to.
 # See docs/13-REGISTRY-ACCESS.md. (For a cluster, scripts/helm-airgap-bundle.sh.)
 
@@ -50,8 +42,6 @@ OFFLINE=0
 MIRROR=""
 VERSION=""
 PG_TAG=""
-MONGO_TAG=""
-WITH_V1=0
 WITH_REDIS=0
 UPDATE_ENV=0
 IMAGE_DIR="${ROOT_DIR}/images"
@@ -61,12 +51,10 @@ while [ $# -gt 0 ]; do
     --registry)         MIRROR="${2:?--registry needs <host>/<path>}"; shift 2 ;;
     --version)          VERSION="${2:?--version needs a version}"; VERSION="${VERSION#v}"; shift 2 ;;
     --postgres-version) PG_TAG="${2:?--postgres-version needs a tag}"; shift 2 ;;
-    --with-v1-tools)    WITH_V1=1; shift ;;
-    --mongo-version)    MONGO_TAG="${2:?--mongo-version needs a tag}"; WITH_V1=1; shift 2 ;;
     --with-redis)       WITH_REDIS=1; shift ;;
     --dir)              IMAGE_DIR="${2:?--dir needs a directory}"; shift 2 ;;
     --update-env)       UPDATE_ENV=1; shift ;;
-    -h|--help)          sed -n '2,44p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)          sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                  die "unknown option: $1" "Run with --help." ;;
   esac
 done
@@ -76,24 +64,14 @@ case "${MIRROR}" in */*|"") ;; *) die "--registry takes <host>/<path>, e.g. harb
 
 detect_runtime
 
-# A configuration of the previous version names its version and image, neither
-# of which exists for this one — so it is read for what it says about the
-# upgrade (its database), not for the version to copy.
-V1_CONFIG=0
-env_is_v1 && V1_CONFIG=1
-if [ "${V1_CONFIG}" = "1" ] || [ -n "$(env_value MONGO_PASSWORD)" ] || [ -n "$(env_value MONGODB_URI)" ]; then
-  WITH_V1=1
-fi
 bundled_redis_enabled && WITH_REDIS=1
 
 # The version: asked for, configured, or the one this bundle ships with — the
 # release stamps it into .env.example, so a fresh bundle needs no .env at all.
-[ -n "${VERSION}" ] || [ "${V1_CONFIG}" = "1" ] || VERSION="$(env_value TASKSENSE_VERSION)"
+[ -n "${VERSION}" ] || VERSION="$(env_value TASKSENSE_VERSION)"
 [ -n "${VERSION}" ] || VERSION="$(env_value TASKSENSE_VERSION "${EXAMPLE_FILE}")"
 [ -n "${PG_TAG}" ] || PG_TAG="$(env_value POSTGRES_VERSION)"
 PG_TAG="${PG_TAG:-${POSTGRES_DEFAULT_TAG}}"
-[ -n "${MONGO_TAG}" ] || MONGO_TAG="$(env_value MONGO_VERSION)"
-MONGO_TAG="${MONGO_TAG:-7}"
 REDIS_TAG="$(env_value REDIS_VERSION)"; REDIS_TAG="${REDIS_TAG:-${REDIS_DEFAULT_TAG}}"
 CADDY_TAG="$(env_value CADDY_VERSION)"; CADDY_TAG="${CADDY_TAG:-${CADDY_DEFAULT_TAG}}"
 APP_NAME="$(basename "${DEFAULT_IMAGE}")"
@@ -107,10 +85,6 @@ WHAT="TaskSense ${VERSION}, PostgreSQL ${PG_TAG}, Caddy ${CADDY_TAG}"
 if [ "${WITH_REDIS}" = "1" ]; then
   MIRROR_PAIRS+=("docker.io/library/redis:${REDIS_TAG}|${MIRROR}/redis:${REDIS_TAG}")
   WHAT="${WHAT}, Redis ${REDIS_TAG}"
-fi
-if [ "${WITH_V1}" = "1" ]; then
-  MIRROR_PAIRS+=("docker.io/library/mongo:${MONGO_TAG}|${MIRROR}/mongo:${MONGO_TAG}")
-  WHAT="${WHAT}, MongoDB ${MONGO_TAG} (the upgrade from the previous version)"
 fi
 
 push_pair() {  # push_pair <local-ref> <destination-ref>
@@ -171,18 +145,17 @@ if [ "${OFFLINE}" = "1" ]; then
     PUSHED_NAMES=" "
     [ "${#LOADED[@]}" -gt 0 ] || die "the archives named no image to push"
     for ref in "${LOADED[@]}"; do
-      name="${ref##*/}"            # mks-tasksense:1.1.0, postgres:17-alpine, caddy:2.10-alpine, mongo:7
+      name="${ref##*/}"            # mks-tasksense:1.1.0, postgres:17-alpine, caddy:2.10-alpine
       case "${name%%:*}" in
-        "${APP_NAME}"|postgres|caddy|redis|mongo)
+        "${APP_NAME}"|postgres|caddy|redis)
           push_pair "${ref}" "${MIRROR}/${name}"
           PUSHED=$((PUSHED + 1)); PUSHED_NAMES="${PUSHED_NAMES}${name%%:*} " ;;
       esac
     done
-    [ "${PUSHED}" -gt 0 ] || die "nothing to push — the archives named no ${APP_NAME}, postgres, caddy, redis or mongo image"
+    [ "${PUSHED}" -gt 0 ] || die "nothing to push — the archives named no ${APP_NAME}, postgres, caddy or redis image"
     ok "${PUSHED} image(s) pushed"
     # What --update-env may point at: only what is actually in the mirror now.
     case "${PUSHED_NAMES}" in *" redis "*) WITH_REDIS=1 ;; *) WITH_REDIS=0 ;; esac
-    case "${PUSHED_NAMES}" in *" mongo "*) WITH_V1=1 ;; *) WITH_V1=0 ;; esac
   fi
 else
   # ── Straight from the public registries into the mirror ──────────────────
@@ -214,12 +187,6 @@ fi
 if [ -n "${MIRROR}" ]; then
   if [ "${UPDATE_ENV}" = "1" ]; then
     require_env_file
-    # The previous version's configuration is what a rollback puts back:
-    # pointing it at this version's image would leave it nothing to start.
-    [ "${V1_CONFIG}" = "0" ] || die "${ENV_FILE} is a TaskSense $(env_value TASKSENSE_VERSION) configuration of the previous version — not changed" \
-      "It is what a rollback to the previous version restores, so it keeps that version's images. Upgrade first:" \
-      "  ./scripts/upgrade.sh $(release_version) --from-v1   (it keeps a custom TASKSENSE_IMAGE — docs/08-UPGRADE.md)" \
-      "then run this again with --update-env."
     env_set "${ENV_FILE}" TASKSENSE_IMAGE "${MIRROR}/${APP_NAME}"
     env_set "${ENV_FILE}" POSTGRES_IMAGE "${MIRROR}/postgres"
     env_set "${ENV_FILE}" CADDY_IMAGE "${MIRROR}/caddy"
@@ -227,10 +194,6 @@ if [ -n "${MIRROR}" ]; then
     WRITTEN="TASKSENSE_IMAGE=${MIRROR}/${APP_NAME}, POSTGRES_IMAGE=${MIRROR}/postgres, CADDY_IMAGE=${MIRROR}/caddy"
     if [ "${WITH_REDIS}" = "1" ]; then
       env_set "${ENV_FILE}" REDIS_IMAGE "${MIRROR}/redis"; WRITTEN="${WRITTEN}, REDIS_IMAGE=${MIRROR}/redis"
-    fi
-    if [ "${WITH_V1}" = "1" ]; then
-      env_set "${ENV_FILE}" MONGO_IMAGE "${MIRROR}/mongo"; WRITTEN="${WRITTEN}, MONGO_IMAGE=${MIRROR}/mongo"
-      [ "${MONGO_TAG}" != "7" ] && env_set "${ENV_FILE}" MONGO_VERSION "${MONGO_TAG}"
     fi
     ok "${ENV_FILE}: ${WRITTEN}"
   else
@@ -245,8 +208,6 @@ if [ -n "${MIRROR}" ]; then
 $([ "${PG_TAG}" != "${POSTGRES_DEFAULT_TAG}" ] && printf '    POSTGRES_VERSION=%s\n' "${PG_TAG}")
     CADDY_IMAGE=${MIRROR}/caddy
 $([ "${WITH_REDIS}" = "1" ] && printf '    REDIS_IMAGE=%s/redis\n' "${MIRROR}")
-$([ "${WITH_V1}" = "1" ] && printf '    MONGO_IMAGE=%s/mongo                # the upgrade from the previous version only\n' "${MIRROR}")
-$([ "${WITH_V1}" = "1" ] && [ "${MONGO_TAG}" != "7" ] && printf '    MONGO_VERSION=%s\n' "${MONGO_TAG}")
 
   (or run this again with --update-env). Then:  ./scripts/install.sh
 EOF
