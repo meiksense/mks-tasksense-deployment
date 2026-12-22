@@ -5,7 +5,7 @@
 # Every call is appended to $FAKE_LOG as its argv — the thing `ps` would show
 # — so a test can assert both the order of operations and that no secret was
 # ever passed as an argument. When the caller handed a credential over in the
-# environment (TS_DATABASE_URL, TS_MONGO_URI, PGPASSWORD — named on the command
+# environment (TS_DATABASE_URL, PGPASSWORD — named on the command
 # line, valued only in the environment), that is recorded separately in
 # $FAKE_LOG.env, so a test can tell "passed safely" from "not passed at all".
 #
@@ -18,7 +18,7 @@
 #                          service (the replicas profile), which have no fixed
 #                          name: what `compose ps -q … app` prints — until a
 #                          `compose stop … app`; `compose up` starts them again
-#   FAKE_DUMP_FAIL=1       pg_dump (and mongodump) fail
+#   FAKE_DUMP_FAIL=1       pg_dump fails
 #   FAKE_SCHEMA_VERSION    the schema version the database starts at (12)
 #   FAKE_PENDING           migrations `tasksense-migrate up` applies (0)
 #   FAKE_BAD_VERSION       TASKSENSE_VERSION whose `migrate` / `up` fail
@@ -31,13 +31,11 @@
 #   FAKE_VOLUMES           the volumes that exist, space-separated; unset, every
 #                          `volume inspect` answers FAKE_VOLUME_RC (0: present)
 #   FAKE_PG_AUTH_RC        exit code of psql in the bundled PostgreSQL (0)
-#   FAKE_IMPORT_RC         "preflight:2 reconcile:2" — exit codes of the import's
-#                          steps (all 0)
 #   FAKE_REAL_DOCKER       the real CLI; `compose config` is passed to it
 
 set -u
 printf '%s\n' "$*" >> "${FAKE_LOG:?FAKE_LOG is not set}"
-for var in TS_DATABASE_URL TS_MONGO_URI PGPASSWORD; do
+for var in TS_DATABASE_URL PGPASSWORD; do
   [ -n "${!var:-}" ] && printf '%s=%s\n' "${var}" "${!var}" >> "${FAKE_LOG}.env"
 done
 
@@ -56,16 +54,8 @@ schema_set() { printf '%s %s\n' "$1" "$2" > "${SCHEMA}"; }
 # The TASKSENSE_VERSION of the file compose was pointed at.
 version_in() { sed -n 's/^TASKSENSE_VERSION=//p' "$1" 2>/dev/null | tail -n1; }
 
-import_rc() {  # import_rc <step>
-  local pair
-  for pair in ${FAKE_IMPORT_RC:-}; do
-    [ "${pair%%:*}" = "$1" ] && { printf '%s' "${pair#*:}"; return; }
-  done
-  printf '0'
-}
-
 compose_cmd() {
-  local envf="" sub="" a v d
+  local envf="" sub="" v d
   local -a orig=("$@")
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -101,11 +91,6 @@ compose_cmd() {
           printf 'prebuild: schema version %s — pre-building for 000058_search_words\n' "${v}"
           printf 'prebuild: done in 2s — 4 built, 0 already there, 0 dropped and rebuilt, 0 left to up\n'
           return 0 ;;
-        *" mongo-import "*)
-          for a in preflight load reconcile; do
-            case " $* " in *" mongo-import ${a} "*) return "$(import_rc "${a}")" ;; esac
-          done
-          return 0 ;;
       esac
       # `run --rm -T migrate`: tasksense-migrate up.
       read -r v d <<< "$(schema_get)"
@@ -132,9 +117,8 @@ compose_cmd() {
       return 0 ;;
     exec)
       case "$*" in
-        *pg_restore*|*mongorestore*) cat > /dev/null ;;
+        *pg_restore*) cat > /dev/null ;;
         *pg_dump*) fake_dump 16384 ;;
-        *mongodump*) fake_dump 4096 ;;
       esac
       return 0 ;;
     *) return 0 ;;
@@ -181,7 +165,6 @@ case "${1:-}" in
   load)
     archive="${3:-}"
     case "$(basename "${archive}")" in
-      *mongo*) echo "Loaded image: mongo:7" ;;
       *postgres*) echo "Loaded image: postgres:17-alpine" ;;
       *caddy*) echo "Loaded image: caddy:2.10-alpine" ;;
       *redis*) echo "Loaded image: redis:7-alpine" ;;
@@ -194,9 +177,8 @@ case "${1:-}" in
     esac ;;
   run)
     case "$*" in
-      *pg_restore*|*mongorestore*) cat > /dev/null ;;
+      *pg_restore*) cat > /dev/null ;;
       *pg_dump*) fake_dump 16384 ;;
-      *mongodump*) fake_dump 4096 ;;
       *"--entrypoint tar"*) head -c 2048 /dev/urandom ;;
       *"tar xz"*) cat > /dev/null ;;
     esac ;;

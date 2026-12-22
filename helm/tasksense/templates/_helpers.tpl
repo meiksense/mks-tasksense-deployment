@@ -61,10 +61,9 @@ app.kubernetes.io/component: {{ . }}
 {{- end -}}
 
 {{/*
-The API Deployment's selector. It is immutable on a Deployment and the previous
-version's chart 1.0 shipped exactly these two labels, so they stay as they are
-— changing them would make `helm upgrade` from it fail with "field is
-immutable".
+The API Deployment's selector. It is immutable on a Deployment, so these two
+labels stay as they are — changing them would make every later `helm upgrade`
+fail with "field is immutable".
 */}}
 {{- define "tasksense.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "tasksense.name" . }}
@@ -204,11 +203,6 @@ rule scripts/helm-airgap-load.sh retags with — change both or neither.
 {{- include "tasksense.imageRef" (dict "root" . "image" .Values.backup.image "default" "17-alpine") -}}
 {{- end -}}
 
-{{/* mongodump for the previous version's backup before an upgrade from it. */}}
-{{- define "tasksense.v1MongoImage" -}}
-{{- include "tasksense.imageRef" (dict "root" . "image" (.Values.upgrade.mongoImage | default dict) "default" "7") -}}
-{{- end -}}
-
 {{/*
 imagePullSecrets block. (dict "root" $ "hook" bool) — hook pods use the hook
 copy of the chart-rendered registry secret.
@@ -294,11 +288,6 @@ securityContext:
 {{- include "tasksense.podSecurityContext" (dict "root" . "overrides" .Values.backup.podSecurityContext "uid" 70 "gid" 70 "fsGroup" 70) -}}
 {{- end -}}
 
-{{/* The mongo image's mongodb user (the previous version's backup pods). */}}
-{{- define "tasksense.v1MongoPodSecurityContext" -}}
-{{- include "tasksense.podSecurityContext" (dict "root" . "overrides" .Values.backup.podSecurityContext "uid" 999 "gid" 999 "fsGroup" 999) -}}
-{{- end -}}
-
 {{- define "tasksense.containerSecurityContext" -}}
 securityContext:
   allowPrivilegeEscalation: false
@@ -331,17 +320,9 @@ booleans pass through as "true"/"false" here and onOff below maps them back.
 {{- if kindIs "bool" . -}}{{- ternary "on" "off" . -}}{{- else -}}{{- toString . | lower -}}{{- end -}}
 {{- end -}}
 
-{{/*
-API_DOCS_ENABLED, "true" or "false": config.apiDocsEnabled, else — values
-written for an earlier chart — config.swaggerEnabled, its name in the previous version;
-neither: false. values.yaml leaves apiDocsEnabled unset (null) so an old key
-is still seen and the new one wins when both are set.
-*/}}
+{{/* API_DOCS_ENABLED, "true" or "false": config.apiDocsEnabled; unset (null): false. */}}
 {{- define "tasksense.apiDocsEnabled" -}}
-{{- $c := .Values.config -}}
-{{- $on := $c.apiDocsEnabled -}}
-{{- if and (kindIs "invalid" $on) (hasKey $c "swaggerEnabled") -}}{{- $on = $c.swaggerEnabled -}}{{- end -}}
-{{- ternary "true" "false" (eq (toString $on) "true") -}}
+{{- ternary "true" "false" (eq (toString .Values.config.apiDocsEnabled) "true") -}}
 {{- end -}}
 
 {{/* A list, or a comma-separated string, as a CSV string. */}}
@@ -391,8 +372,8 @@ is still seen and the new one wins when both are set.
 {{/* ── Topology ──────────────────────────────────────────────────────────── */}}
 
 {{/*
-Redis is configured: one of its connection settings is set. Kept from the
-previous version; TaskSense does not use Redis (the values still render into REDIS_* and
+Redis is configured: one of its connection settings is set. Optional, currently
+unused: TaskSense does not use Redis (the values still render into REDIS_* and
 the NetworkPolicy's egress rule). "true" or "".
 */}}
 {{- define "tasksense.redisConfigured" -}}
@@ -562,9 +543,6 @@ REDIS_*) is left out rather than rendered empty.
 {{- with $c.smtp.user }}{{ $_ := set $d "SMTP_USER" (toString .) }}{{ end -}}
 {{- end -}}
 {{- with $c.emailFrom }}{{ $_ := set $d "EMAIL_FROM" (toString .) }}{{ end -}}
-{{- if include "tasksense.fromV1" . -}}
-{{- $_ := set $d "MONGODB_DB" (toString (.Values.upgrade.mongodbDatabase | default "tasksense")) -}}
-{{- end -}}
 {{- range $k, $v := .Values.extraEnv -}}
 {{- $_ := set $d $k (include "tasksense.str" $v) -}}
 {{- end -}}
@@ -575,9 +553,6 @@ REDIS_*) is left out rather than rendered empty.
 {{- define "tasksense.secretData" -}}
 {{- $c := .Values.config -}}
 {{- $d := dict "DATABASE_URL" (toString .Values.databaseUrl) "STORAGE_SECRET" (toString .Values.storageSecret) -}}
-{{- /* The previous version's database, for the upgrade's mongodump and import: upgrade.mongodbUri, or its own mongodbUri left in its values file. */ -}}
-{{- $v1uri := or .Values.upgrade.mongodbUri .Values.mongodbUri -}}
-{{- if and (include "tasksense.fromV1" .) $v1uri }}{{ $_ := set $d "MONGODB_URI" (toString $v1uri) }}{{ end -}}
 {{- with .Values.licenseKey }}{{ $_ := set $d "LICENSE_KEY" (toString .) }}{{ end -}}
 {{- if and .Values.metrics.enabled .Values.metrics.token }}{{ $_ := set $d "METRICS_TOKEN" (toString .Values.metrics.token) }}{{ end -}}
 {{- if and $c.oidc $c.oidc.clientSecret }}{{ $_ := set $d "OIDC_CLIENT_SECRET" (toString $c.oidc.clientSecret) }}{{ end -}}
@@ -594,7 +569,7 @@ REDIS_*) is left out rather than rendered empty.
 Per-process environment. These are explicit `env` entries on purpose: an
 explicit entry wins over every envFrom source, so neither a Secret nor an
 extraEnvFrom can switch task execution on or change a process's role.
-Call with (dict "root" $ "role" "api|worker|sync|automation|migrate|import" "heapMb" <n>).
+Call with (dict "root" $ "role" "api|worker|sync|automation|migrate" "heapMb" <n>).
 */}}
 {{- define "tasksense.processEnv" -}}
 {{- $root := .root -}}
@@ -638,9 +613,8 @@ Call with (dict "root" $ "role" "api|worker|sync|automation|migrate|import" "hea
 {{- $aw := $root.Values.automationWorker | default dict }}
 - name: AUTOMATION_RUNNER
   value: {{ ternary "external" "inline" (eq (toString $aw.enabled) "true") | quote }}
-{{- /* Redis from a Secret the operator manages, as the previous version
-       rendered it. TaskSense does not use it; kept so that version's values
-       file renders unchanged. */}}
+{{- /* Redis from a Secret the operator manages. Optional, currently unused:
+       TaskSense does not read it. */}}
 {{- $redis := $root.Values.redis | default dict }}
 {{- if $redis.existingSecret }}
 {{- if $redis.existingSecretKey }}
@@ -789,9 +763,8 @@ printf '{"file":"%s","kind":"%s","engine":"postgresql","format":"pg_dump custom"
   "${RELEASE_NAME}" "${RELEASE_REVISION}" "${CHART_VERSION}" "${APP_VERSION}" > "/backups/${NAME}.dump.json"
 echo "wrote ${OUT} (${SIZE} bytes)"
 
-# Retention: the nightly and pre-upgrade dumps alike. The previous version's
-# mongodumps on the same claim are left alone — they are what a rollback to it
-# restores.
+# Retention: the nightly and pre-upgrade dumps alike. Any other file on the
+# claim is left alone.
 find /backups -maxdepth 1 -type f \( -name 'pgdump-*.dump' -o -name 'pgdump-*.dump.json' -o -name 'pre-upgrade-*.dump' -o -name 'pre-upgrade-*.dump.json' \) \
   -mtime +"${RETENTION_DAYS}" -print -exec rm -f {} \;
 {{- end -}}
@@ -835,127 +808,4 @@ it renders the Job for review.
 {{- $api := lookup "apps/v1" "Deployment" .Release.Namespace (include "tasksense.fullname" .) -}}
 {{- if or $claim (not $api) -}}true{{- end -}}
 {{- end -}}
-{{- end -}}
-
-{{/* ── Upgrade from the previous version (Node.js + MongoDB) ──────────────── */}}
-
-{{/* upgrade.fromV1 is on. "true" or "". */}}
-{{- define "tasksense.fromV1" -}}
-{{- $u := .Values.upgrade | default dict -}}
-{{- if eq (toString (index $u "fromV1")) "true" -}}true{{- end -}}
-{{- end -}}
-
-{{/*
-The previous version's mongodump before the upgrade: the script its chart ran,
-unchanged in what it writes (pre-v2-mongodump-<stamp>.archive.gz on the backups
-claim), so its documented restore applies to it. No retention: it is the way
-back.
-*/}}
-{{- define "tasksense.v1DumpScript" -}}
-set -euo pipefail
-umask 077
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-NAME="pre-v2-mongodump-${STAMP}"
-OUT="/backups/${NAME}.archive.gz"
-PART="${OUT}.partial"
-trap 'rm -f "${PART}" /work/mongodump.yaml' EXIT
-
-uri="${MONGODB_URI}"
-scheme="${uri%%://*}"
-rest="${uri#*://}"
-hosts="${rest%%/*}"
-path=""; query=""
-if [ "${rest}" != "${hosts}" ]; then
-  after="${rest#*/}"
-  path="${after%%\?*}"
-  case "${after}" in *\?*) query="${after#*\?}" ;; esac
-fi
-if [ -n "${path}" ] && [ "${path}" != "${MONGODB_DB}" ]; then
-  case "&${query}&" in
-    *"&authSource="*) ;;
-    *) query="${query:+${query}&}authSource=${path}" ;;
-  esac
-  uri="${scheme}://${hosts}/${query:+?${query}}"
-fi
-q="'"
-printf "uri: '%s'\n" "${uri//${q}/${q}${q}}" > /work/mongodump.yaml
-
-echo "dumping the previous version's database ${MONGODB_DB} -> ${OUT}"
-mongodump --config=/work/mongodump.yaml --db="${MONGODB_DB}" --archive="${PART}" --gzip
-SIZE="$(wc -c < "${PART}" | tr -d ' ')"
-if [ "${SIZE}" -lt 1024 ]; then
-  echo "dump is only ${SIZE} bytes — refusing to keep it" >&2
-  exit 1
-fi
-mv "${PART}" "${OUT}"
-printf '{"file":"%s","kind":"pre-v2","database":"%s","bytes":%s,"createdAt":"%s","release":"%s","revision":"%s","fromVersion":"%s","toVersion":"%s"}\n' \
-  "${NAME}.archive.gz" "${MONGODB_DB}" "${SIZE}" "${STAMP}" "${RELEASE_NAME}" "${RELEASE_REVISION}" "${FROM_VERSION}" "${APP_VERSION}" > "/backups/${NAME}.json"
-echo "wrote ${OUT} (${SIZE} bytes)"
-{{- end -}}
-
-{{/*
-What the live cluster says about this release before the upgrade: the API
-Deployment's version label and how many of its pods are ready. Empty offline
-(helm template), where nothing can be looked up.
-*/}}
-{{- define "tasksense.previousVersion" -}}
-{{- $api := lookup "apps/v1" "Deployment" .Release.Namespace (include "tasksense.fullname" .) -}}
-{{- if $api -}}{{- dig "metadata" "labels" "app.kubernetes.io/version" "" $api -}}{{- end -}}
-{{- end -}}
-
-{{- define "tasksense.previousReadyPods" -}}
-{{- $api := lookup "apps/v1" "Deployment" .Release.Namespace (include "tasksense.fullname" .) -}}
-{{- if $api -}}{{- dig "status" "readyReplicas" 0 $api | int -}}{{- else -}}0{{- end -}}
-{{- end -}}
-
-{{/*
-The data store of the release this upgrade replaces: "mongodb" for the previous
-version of TaskSense (Node.js + MongoDB), "postgresql" for TaskSense 1.1.0 and
-later, "" for a first install, offline (helm template), or when nothing tells.
-
-Both lines number their releases — and their charts — 1.1.x, so the version
-label cannot say which one runs; the previous version's 1.1.6 is a higher
-number than this chart's 1.1.0. The release's ConfigMap (<fullname>-env, the
-same name in both charts) can: this chart always writes DB_MAX_CONNS, the
-PostgreSQL pool, into it; the previous version's chart always wrote MONGODB_DB
-and never DB_MAX_CONNS. A release of the previous version from before that
-ConfigMap (its chart 1.0) runs a version below 1.1.0, which only the previous
-version had.
-*/}}
-{{- define "tasksense.previousStore" -}}
-{{- $cm := lookup "v1" "ConfigMap" .Release.Namespace (include "tasksense.configMapName" .) -}}
-{{- $data := dig "data" dict $cm -}}
-{{- if hasKey $data "DB_MAX_CONNS" -}}postgresql
-{{- else if hasKey $data "MONGODB_DB" -}}mongodb
-{{- else if regexMatch "^v?(0|1\\.0)\\." (include "tasksense.previousVersion" .) -}}mongodb
-{{- end -}}
-{{- end -}}
-
-{{/* The import Job's environment: the process env plus DATABASE_URL by name — the import's target, which it reads from the environment (never from its args). */}}
-{{- define "tasksense.v1ImportEnv" -}}
-{{ include "tasksense.processEnv" (dict "root" . "role" "import" "heapMb" 0) }}
-- name: DATABASE_URL
-  valueFrom:
-    secretKeyRef:
-      name: {{ include "tasksense.hookSecretName" . }}
-      key: DATABASE_URL
-{{- end -}}
-
-{{/* (dict "root" $ "reports" "/backups"|"/reports") */}}
-{{- define "tasksense.v1ImportMounts" -}}
-- name: scratch
-  mountPath: /app/data/tmp
-- name: tmp
-  mountPath: /tmp
-{{- if eq .reports "/backups" }}
-- name: backups
-  mountPath: /backups
-{{- else }}
-- name: reports
-  mountPath: /reports
-{{- end }}
-{{- include "tasksense.certsMount" .root }}
-{{- with .root.Values.extraVolumeMounts }}
-{{ toYaml . }}
-{{- end }}
 {{- end -}}

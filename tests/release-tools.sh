@@ -131,33 +131,16 @@ contains "the application, at the version the bundle ships" \
 contains "and PostgreSQL, which an air-gapped host needs just as much — for backups too" \
   "skopeo copy --all docker://docker.io/library/postgres:17-alpine docker://${MIR}/postgres:17-alpine" "$(docker_calls)"
 contains "and the replicas profile's load balancer" "docker://${MIR}/caddy:2.10-alpine" "$(docker_calls)"
-lacks "but not MongoDB, which only the upgrade from the previous version needs" "mongo" "$(docker_calls)"
 lacks "nor Redis, which TaskSense does not use" "redis" "$(docker_calls)"
 contains "and the .env lines are named" "POSTGRES_IMAGE=${MIR}/postgres" "${out}"
 contains "the application's too" "TASKSENSE_IMAGE=${MIR}/mks-tasksense" "${out}"
 
 : > "${FAKE_LOG}"
 PATH="${WORK}/skopeo-bin:${PATH}" "${SANDBOX}/scripts/load-images.sh" --registry "${MIR}/" --version 2.4.2 \
-  --postgres-version 17.6-alpine --with-v1-tools --mongo-version 7.0.14 >/dev/null 2>&1
+  --postgres-version 17.6-alpine >/dev/null 2>&1
 contains "--version and --postgres-version choose the tags" \
   "skopeo copy --all docker://registry.meiksense.com/tasksense/mks-tasksense:2.4.2 docker://${MIR}/mks-tasksense:2.4.2" "$(docker_calls)"
 contains "a trailing slash on the registry is harmless" "docker://${MIR}/postgres:17.6-alpine" "$(docker_calls)"
-contains "--with-v1-tools adds MongoDB for the upgrade from the previous version" "docker://docker.io/library/mongo:7.0.14 docker://${MIR}/mongo:7.0.14" "$(docker_calls)"
-
-# A configuration of the previous version: what it says about the upgrade is
-# used — MongoDB comes along — but not its version, which is not this line's.
-printf 'TASKSENSE_VERSION=1.1.6\nCOMPOSE_PROFILES=bundled-mongo\nMONGO_PASSWORD=x\n' > "${SANDBOX}/compose/.env"
-before_env="$(cat "${SANDBOX}/compose/.env")"
-: > "${FAKE_LOG}"
-out="$(PATH="${WORK}/skopeo-bin:${PATH}" "${SANDBOX}/scripts/load-images.sh" --registry "${MIR}" 2>&1)"; rc=$?
-check "beside a configuration of the previous version: mirrors" "0" "${rc}"
-contains "this bundle's version, not the previous version's" "docker://${MIR}/mks-tasksense:${V}" "$(docker_calls)"
-contains "with MongoDB, for the upgrade" "docker://${MIR}/mongo:7" "$(docker_calls)"
-out="$(PATH="${WORK}/skopeo-bin:${PATH}" "${SANDBOX}/scripts/load-images.sh" --registry "${MIR}" --update-env 2>&1)"; rc=$?
-check "--update-env refuses to point the previous version's configuration at this version's images" "1" "${rc}"
-contains "saying why" "It is what a rollback to the previous version restores" "${out}"
-check "and leaves it alone" "${before_env}" "$(cat "${SANDBOX}/compose/.env")"
-rm -f "${SANDBOX}/compose/.env"
 
 # A PATH with no skopeo anywhere. Dropping the fake is not enough: GitHub's
 # Ubuntu runners ship a real one in /usr/bin, which then tried a real copy and
@@ -182,7 +165,7 @@ contains "and PostgreSQL" "push ${MIR}/postgres:17-alpine" "$(docker_calls)"
 
 mkdir -p "${SANDBOX}/images"
 printf 'x' > "${SANDBOX}/images/mks-tasksense-${V}.tar"; printf 'x' > "${SANDBOX}/images/postgres-17-alpine.tar"
-printf 'x' > "${SANDBOX}/images/mongo-7.tar"
+printf 'x' > "${SANDBOX}/images/caddy-2.10-alpine.tar"
 : > "${FAKE_LOG}"
 out="$(FAKE_LOADED_VERSION="${V}" "${SANDBOX}/scripts/load-images.sh" --offline 2>&1)"; rc=$?
 check "--offline loads every archive in images/" "3" "$(grep -c '^load -i' "${FAKE_LOG}")"
@@ -193,7 +176,7 @@ out="$(FAKE_LOADED_VERSION="${V}" "${SANDBOX}/scripts/load-images.sh" --offline 
 check "--offline --registry: loads, then fills the registry inside" "0" "${rc}"
 contains "with the application" "push ${MIR}/mks-tasksense:${V}" "$(docker_calls)"
 contains "PostgreSQL" "push ${MIR}/postgres:17-alpine" "$(docker_calls)"
-contains "and MongoDB, as the bundle carried it" "push ${MIR}/mongo:7" "$(docker_calls)"
+contains "and Caddy, as the bundle carried it" "push ${MIR}/caddy:2.10-alpine" "$(docker_calls)"
 
 fixture_env "${SANDBOX}/compose/.env"
 PATH="${WORK}/skopeo-bin:${PATH}" "${SANDBOX}/scripts/load-images.sh" --registry "${MIR}" --update-env >/dev/null 2>&1
@@ -201,12 +184,12 @@ check "--update-env points every image at the mirror" \
   "${MIR}/mks-tasksense ${MIR}/postgres ${MIR}/caddy" \
   "$(sed -n 's/^TASKSENSE_IMAGE=//p' "${SANDBOX}/compose/.env") $(sed -n 's/^POSTGRES_IMAGE=//p' "${SANDBOX}/compose/.env") $(sed -n 's/^CADDY_IMAGE=//p' "${SANDBOX}/compose/.env")"
 check "where the example documents them, not appended" "1" "$(grep -c '^TASKSENSE_IMAGE=' "${SANDBOX}/compose/.env")"
-check "and nothing for an image it did not copy" "0" "$(grep -c '^MONGO_IMAGE=' "${SANDBOX}/compose/.env" || true)"
+check "and nothing for an image it did not copy" "0" "$(grep -c '^REDIS_IMAGE=' "${SANDBOX}/compose/.env" || true)"
 
 fixture_env "${SANDBOX}/compose/.env" "COMPOSE_PROFILES=bundled-postgres,replicas,bundled-redis" "WORKER_ROLE=api"
 : > "${FAKE_LOG}"
 PATH="${WORK}/skopeo-bin:${PATH}" "${SANDBOX}/scripts/load-images.sh" --registry "${MIR}" >/dev/null 2>&1
-contains "bundled-redis on: Redis is copied too (kept, unused)" "docker://${MIR}/redis:7-alpine" "$(docker_calls)"
+contains "bundled-redis on: Redis is copied too (optional, unused)" "docker://${MIR}/redis:7-alpine" "$(docker_calls)"
 
 out="$("${SANDBOX}/scripts/load-images.sh" --registry harbor 2>&1)"; rc=$?
 check "a registry without a path is refused" "1" "${rc}"
@@ -223,18 +206,15 @@ bundle: tasksense-helm-airgap
 version: ${V}
 chart: tasksense-${V}.tgz
 chartVersion: ${V}
-v1UpgradeTools: true
 images:
   - registry.meiksense.com/tasksense/mks-tasksense:${V}
   - postgres:17-alpine
-  - mongo:7
 EOF
 (cd "${BUNDLE}" && { sha256sum images.tar manifest.yaml 2>/dev/null || shasum -a 256 images.tar manifest.yaml; } > checksums.sha256)
 out="$("${BUNDLE}/helm-airgap-load.sh" harbor.acme.invalid --dry-run 2>&1)"; rc=$?
 check "the loader verifies and plans without pushing" "0" "${rc}"
 contains "the application: host replaced, path kept" "registry.meiksense.com/tasksense/mks-tasksense:${V} -> harbor.acme.invalid/tasksense/mks-tasksense:${V}" "${out}"
 contains "PostgreSQL: a Docker Hub official image gains library/" "postgres:17-alpine -> harbor.acme.invalid/library/postgres:17-alpine" "${out}"
-contains "MongoDB too, when the bundle carries the tools for the upgrade from the previous version" "mongo:7 -> harbor.acme.invalid/library/mongo:7" "${out}"
 printf 'tampered' > "${BUNDLE}/images.tar"
 out="$("${BUNDLE}/helm-airgap-load.sh" harbor.acme.invalid --dry-run 2>&1)"; rc=$?
 check "a bundle that does not verify is refused" "1" "${rc}"

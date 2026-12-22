@@ -55,17 +55,6 @@ passes() {  # passes <name> [fixture overrides…]
   check "${name}" "" "$(blockers)"
 }
 
-# Read as the previous version's (its data store), so refused before any check
-# with the command that upgrades it.
-refused_as_v1() {  # refused_as_v1 <name> [fixture overrides…]
-  local name="$1"; shift
-  fixture_env "${ENV}" "$@"
-  run_preflight
-  check "${name}: exit 1" "1" "${RC}"
-  contains "${name}: as the previous version's configuration" "configuration of the previous version (Node.js + MongoDB)" "${OUT}"
-  contains "${name}: with the way forward" "./scripts/upgrade.sh $(example_version) --from-v1" "${OUT}"
-}
-
 OWN=("COMPOSE_PROFILES=jira-sync" "POSTGRES_PASSWORD=")
 
 # ── a good configuration passes ──────────────────────────────────────────────
@@ -105,8 +94,8 @@ fixture_env "${ENV}"; sed 's/$/\r/' "${ENV}" > "${ENV}.crlf" && mv "${ENV}.crlf"
 run_preflight
 contains "Windows line endings" "x the file has Windows (CRLF) line endings" "${OUT}"
 blocks "a short STORAGE_SECRET" "STORAGE_SECRET is 10 characters" "STORAGE_SECRET=0123456789"
-passes "LOG_LEVEL=info is a level of this version" "LOG_LEVEL=info"
-passes "and the previous version's log is still accepted" "LOG_LEVEL=log"
+passes "LOG_LEVEL=info is accepted" "LOG_LEVEL=info"
+passes "and so is the alias log" "LOG_LEVEL=log"
 blocks "a level the application does not know" "LOG_LEVEL=loud is not accepted" "LOG_LEVEL=loud"
 # The application reads an empty value as unset: the default applies, nothing refuses it.
 passes "an enum set to nothing takes the default" "LOG_FORMAT="
@@ -118,35 +107,15 @@ blocks "a duration the application cannot read" "DB_STATEMENT_TIMEOUT=30 seconds
 passes "a Go duration, or milliseconds" "DB_STATEMENT_TIMEOUT=1m30s" "DB_CONNECT_TIMEOUT=15000"
 blocks "a pool whose minimum exceeds its maximum" "DB_MIN_CONNS=30 is more than DB_MAX_CONNS=20" "DB_MIN_CONNS=30"
 blocks "a switch that is neither true nor false" "API_DOCS_ENABLED=nope must be true or false" "API_DOCS_ENABLED=nope"
-blocks "the switch's old name, read alone, is checked too" "SWAGGER_ENABLED=nope must be true or false" "-API_DOCS_ENABLED" "SWAGGER_ENABLED=nope"
 blocks "latest instead of a version" "TASKSENSE_VERSION=latest" "TASKSENSE_VERSION=latest"
 fixture_env "${ENV}"
 run_preflight --target-version 1.2.0
 contains "a target version is checked instead of the configured one" "+ TaskSense 1.2.0 (target; $(example_version) configured now)" "${OUT}"
 run_preflight --target-version 1.0.9
-contains "a version below 1.1.0 — only the previous version had one — is not these files' business" "x TaskSense 1.0.9 is older than these deployment files support (1.1.0+, PostgreSQL)" "${OUT}"
-run_preflight --target-version 1.1.6
-contains "1.1.6 is a release of this line too: the number alone refuses nothing" "+ TaskSense 1.1.6 (target; $(example_version) configured now)" "${OUT}"
+contains "a version below 1.1.0 is not these files' business" "x TaskSense 1.0.9 is older than these deployment files support (1.1.0+)" "${OUT}"
 run_preflight --target-version 1.1.0-rc.1
 contains "a pre-release of 1.1.0 is 1.1.0" "+ TaskSense 1.1.0-rc.1 (target;" "${OUT}"
 blocks "a configured version below 1.1.0" "TaskSense 1.0.9 is older than these deployment files support" "TASKSENSE_VERSION=1.0.9"
-
-# Settings the previous version had and this one does not read are named, and
-# never block.
-fixture_env "${ENV}" "RATE_LIMIT_STORE=redis" "NODE_OPTIONS=--max-old-space-size=4096" "JIRA_BACKUP_MAX_GB=40"
-run_preflight
-check "the previous version's settings block nothing" "" "$(blockers)"
-contains "they are named as safe to delete" "not read by this version and safe to delete: NODE_OPTIONS RATE_LIMIT_STORE JIRA_BACKUP_MAX_GB" "${OUT}"
-
-# ── a configuration of the previous version is refused, with the way forward ─
-printf 'TASKSENSE_VERSION=1.1.6\nCOMPOSE_PROFILES=bundled-mongo,jira-sync\nMONGO_USER=tasksense\nMONGO_PASSWORD=0123456789abcdef\nSTORAGE_SECRET=0123456789abcdefghijABCDEFGHIJ0123456789\n' > "${ENV}"
-chmod 600 "${ENV}"
-before="$(cat "${ENV}")"
-run_preflight
-check "the previous version's configuration: exit 1" "1" "${RC}"
-contains "says what it is" "is a TaskSense 1.1.6 configuration of the previous version (Node.js + MongoDB)" "${OUT}"
-contains "and how to upgrade it" "./scripts/upgrade.sh $(example_version) --from-v1" "${OUT}"
-check "and changes nothing" "${before}" "$(cat "${ENV}")"
 
 # ── security posture ─────────────────────────────────────────────────────────
 blocks "AGENT_EXECUTOR=on" "AGENT_EXECUTOR=on — no execution sandbox ships on-premise" "AGENT_EXECUTOR=on"
@@ -157,19 +126,6 @@ blocks "a cloud mail API" "RESEND_API_KEY is set" "RESEND_API_KEY=re_0123456789"
 warns "sessions that never expire" "SESSION_TTL_HOURS=0 — sessions never expire" "SESSION_TTL_HOURS=0"
 warns "the 30-day default" "SESSION_TTL_HOURS is unset" "-SESSION_TTL_HOURS"
 warns "the API reference left to the application's default (on)" "the API reference is ON at /api-docs" "-API_DOCS_ENABLED"
-# SWAGGER_ENABLED, API_DOCS_ENABLED's name in the previous version: still read while the new
-# name is unset, with advice to rename it; beside the new name, ignored and said so.
-fixture_env "${ENV}" "-API_DOCS_ENABLED" "SWAGGER_ENABLED=false"
-run_preflight
-check "the old name alone blocks nothing" "" "$(blockers)"
-contains "and keeps the reference off" "SWAGGER_ENABLED=false — the API reference (/api-docs) is not served" "${OUT}"
-contains "with advice to rename it" "! SWAGGER_ENABLED is the old name of API_DOCS_ENABLED, still read while API_DOCS_ENABLED is unset" "${OUT}"
-warns "the old name saying true" "the API reference is ON at /api-docs" "-API_DOCS_ENABLED" "SWAGGER_ENABLED=true"
-fixture_env "${ENV}" "SWAGGER_ENABLED=nope"
-run_preflight
-check "beside the new name the old one is not read, so not checked" "" "$(blockers)"
-contains "it is said to be ignored" "! SWAGGER_ENABLED is the old name of API_DOCS_ENABLED and is ignored while API_DOCS_ENABLED is set" "${OUT}"
-contains "and the new name decides" "API_DOCS_ENABLED=false — the API reference (/api-docs) is not served" "${OUT}"
 warns "metrics without a token" "METRICS_ENABLED is on but METRICS_TOKEN is empty" "METRICS_ENABLED=true"
 warns "a non-loopback bind address" "BIND_ADDRESS=0.0.0.0" "BIND_ADDRESS=0.0.0.0"
 
@@ -178,8 +134,6 @@ blocks "bundled-postgres and DATABASE_URL both" "DATABASE_URL is set AND bundled
   "DATABASE_URL=postgres://ts:pw@pg.acme.invalid/tasksense"
 blocks "neither" "no database: bundled-postgres is not in COMPOSE_PROFILES and DATABASE_URL is not set" "${OWN[@]}"
 blocks "a profile typo" "COMPOSE_PROFILES names 'bundled_postgres'" "COMPOSE_PROFILES=bundled_postgres"
-refused_as_v1 "bundled-mongo, the previous version's database profile" "COMPOSE_PROFILES=bundled-mongo,jira-sync"
-blocks "an upgrade-only profile" "COMPOSE_PROFILES names v1-mongo" "COMPOSE_PROFILES=bundled-postgres,jira-sync,v1-mongo"
 blocks "a bundled password that breaks the URL" "POSTGRES_PASSWORD contains characters a connection string would have to encode" \
   "POSTGRES_PASSWORD=ab/cd+ef=="
 blocks "the bundled database without a password" "POSTGRES_PASSWORD is empty" "POSTGRES_PASSWORD="
@@ -201,10 +155,6 @@ warns "no TLS to a database across the network" "DATABASE_URL does not require T
 fixture_env "${ENV}" "${OWN[@]}" "DATABASE_URL=postgres://u:p@db.acme.invalid:6432/tasksense?sslmode=verify-full"
 run_preflight
 contains "PgBouncer's port: session mode is named" "PgBouncer's — it must pool in SESSION mode" "${OUT}"
-fixture_env "${ENV}" "MONGO_PASSWORD=0123456789abcdef"
-run_preflight
-contains "the import settings are explained, not refused" "MONGO_* / MONGODB_* are read only by the import from the previous version" "${OUT}"
-check "and block nothing" "" "$(blockers)"
 
 # The bundled database already running: its credentials are tried, the
 # password handed over in the environment.
@@ -249,11 +199,11 @@ OUT="$(FAKE_COMPOSE_VERSION=2.24.3 "${SANDBOX}/scripts/preflight.sh" --offline 2
 check "replicas on a compose without !reset: exit 1" "1" "${RC}"
 contains "and says which version it needs" "x docker compose 2.24.3 is too old for the replicas profile — 2.24.4 or newer is required" "${OUT}"
 
-# Redis: kept from the previous version, not used. Only what stops the stack is refused.
+# Redis: optional, currently unused. Only what stops the stack is refused.
 RPW="BUNDLED_REDIS_PASSWORD=0123456789abcdef0123456789abcdef0123456789abcdef"
 fixture_env "${ENV}" "${REPL},bundled-redis" "WORKER_ROLE=api" "${RPW}"
 run_preflight
-check "the kept bundled Redis, with its password, passes" "" "$(blockers)"
+check "the optional bundled Redis, with its password, passes" "" "$(blockers)"
 contains "and is said to be unused" "TaskSense does not use it" "${OUT}"
 blocks "the bundled Redis without its password" "BUNDLED_REDIS_PASSWORD is empty" "${REPL},bundled-redis" "WORKER_ROLE=api"
 blocks "a REDIS_URL the application refuses at boot" "REDIS_URL must start with redis:// or rediss://" "REDIS_URL=http://redis.acme.invalid:6379"
@@ -261,19 +211,11 @@ warns "bundled-redis without replicas" "bundled-redis is in COMPOSE_PROFILES wit
   "COMPOSE_PROFILES=bundled-postgres,jira-sync,bundled-redis" "${RPW}"
 
 # ── images and certificates ──────────────────────────────────────────────────
-refused_as_v1 "the previous version's image" "TASKSENSE_IMAGE=ghcr.io/meiksense/tasksense"
-refused_as_v1 "the previous version's image under its earlier name" "TASKSENSE_IMAGE=ghcr.io/yurdtech/tasksense"
 warns "a mirror for the app but Docker Hub for the database" "TASKSENSE_IMAGE comes from your registry, but POSTGRES_IMAGE is unset" \
   "TASKSENSE_IMAGE=harbor.acme.invalid/tasksense/mks-tasksense"
 printf 'not a certificate\n' > "${SANDBOX}/compose/certs/junk.pem"
 blocks "a file in compose/certs that is not a PEM certificate" "compose/certs/junk.pem is not a PEM certificate"
 rm -f "${SANDBOX}/compose/certs/junk.pem"
-fixture_env "${ENV}" "NODE_EXTRA_CA_CERTS=/certs/corp-ca.pem"
-run_preflight
-contains "the previous version's NODE_EXTRA_CA_CERTS: every certificate there is trusted now" "no setting names it any more" "${OUT}"
-check "and it blocks nothing" "" "$(blockers)"
-warns "the previous version's CA file left behind in its directory" "/certs/left-behind.pem is named (the previous version's settings) but compose/certs/left-behind.pem is not here" \
-  "NODE_EXTRA_CA_CERTS=/certs/left-behind.pem"
 
 # ── the host's tools ─────────────────────────────────────────────────────────
 fixture_env "${ENV}"
@@ -299,8 +241,8 @@ contains "names it, and that Compose did not make it" "x a container named tasks
 contains "and how to keep it out of the way" "rename tasksense-postgres tasksense-postgres-old" "${OUT}"
 FAKE_FOREIGN="tasksense-app=other-product" run_preflight
 contains "one from another Compose project: names the project" "(Compose project \"other-product\")" "${OUT}"
-FAKE_RUNNING="tasksense-app tasksense-mongo" run_preflight
-lacks "the stack's own running containers are no clash — the previous version's MongoDB included" "x a container named" "${OUT}"
+FAKE_RUNNING="tasksense-app tasksense-postgres" run_preflight
+lacks "the stack's own running containers are no clash" "x a container named" "${OUT}"
 
 # ── before any configuration exists ──────────────────────────────────────────
 rm -f "${ENV}"

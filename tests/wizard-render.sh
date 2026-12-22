@@ -106,7 +106,6 @@ check "the database password where the example documents it" "0123456789abcdef01
   "$(value_of "${WORK}/rendered.env" POSTGRES_PASSWORD)"
 check "the sizing lands on the PostgreSQL settings" "4g 1GB" \
   "$(value_of "${WORK}/rendered.env" POSTGRES_MEMORY_LIMIT) $(value_of "${WORK}/rendered.env" POSTGRES_SHARED_BUFFERS)"
-check "nothing of the previous version's MongoDB is written" "0" "$(active_keys_of "${WORK}/rendered.env" | grep -c '^MONGO' || true)"
 check "no <CHANGE_ME_…> placeholder survives a full answer set" "0" \
   "$(grep -c '^[A-Z_]*=.*<CHANGE_ME' "${WORK}/rendered.env" || true)"
 
@@ -173,23 +172,6 @@ check "hand-added setting is kept" "45m" \
   "$(value_of "${WORK}/rendered-extra.env" DB_CONN_MAX_LIFETIME)"
 check "and it is labelled as not being from the example" "1" \
   "$(grep -c 'Settings added on this host' "${WORK}/rendered-extra.env")"
-
-# ── 3b. A renamed setting carries over under its new name ────────────────────
-# A .env of the previous version says SWAGGER_ENABLED, API_DOCS_ENABLED's name
-# there. Reconfiguring keeps its value under the new name and drops the old
-# line — and the new name, where the file already has a value, wins.
-
-grep -v '^API_DOCS_ENABLED=' "${WORK}/answers.env" > "${WORK}/answers-old-name.env"
-printf 'SWAGGER_ENABLED=true\n' >> "${WORK}/answers-old-name.env"
-render "${WORK}/answers-old-name.env" "${WORK}/rendered-old-name.env"
-check "SWAGGER_ENABLED's value lands on API_DOCS_ENABLED" "true" "$(value_of "${WORK}/rendered-old-name.env" API_DOCS_ENABLED)"
-check "and the old name is not written back" "0" "$(grep -c '^SWAGGER_ENABLED=' "${WORK}/rendered-old-name.env" || true)"
-check "still the example's key set" "$(keys_of "${EXAMPLE}")" "$(keys_of "${WORK}/rendered-old-name.env")"
-cp "${WORK}/answers.env" "${WORK}/answers-both-names.env"
-printf 'SWAGGER_ENABLED=true\n' >> "${WORK}/answers-both-names.env"
-render "${WORK}/answers-both-names.env" "${WORK}/rendered-both-names.env"
-check "beside the new name, the old one changes nothing" "false" "$(value_of "${WORK}/rendered-both-names.env" API_DOCS_ENABLED)"
-check "and is dropped too" "0" "$(grep -c '^SWAGGER_ENABLED=' "${WORK}/rendered-both-names.env" || true)"
 
 # ── 4. Rendering is idempotent ───────────────────────────────────────────────
 # Reconfiguring twice must not accumulate anything. `./tasksense` → Configure is

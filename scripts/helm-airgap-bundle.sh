@@ -2,8 +2,7 @@
 #
 # Builds the offline bundle for a Helm install in a network that cannot reach
 # registry.meiksense.com: the chart package, every image the chart references (the TaskSense
-# image and the postgres image the backup Jobs run pg_dump from — plus, for the
-# upgrade from the previous version, the mongo image its mongodump Job uses), the OpenShift
+# image and the postgres image the backup Jobs run pg_dump from), the OpenShift
 # overlay, the loader, a manifest with image digests, and SHA-256 checksums of
 # all of it.
 #
@@ -14,10 +13,6 @@
 #   --from-oci            pull the published chart (oci://registry.meiksense.com/tasksense/charts/tasksense)
 #                         instead of packaging ./helm/tasksense
 #   --backup-image <ref>  pg_dump image (default: backup.image in values.yaml, postgres:17-alpine)
-#   --with-v1-tools       also the image of the previous version's backup Job (default:
-#                         upgrade.mongoImage in values.yaml, mongo:7) — only for `helm upgrade`
-#                         of a release of the previous version with upgrade.fromV1=true (docs/08-UPGRADE.md)
-#   --mongo-image <ref>   that image, explicitly (implies --with-v1-tools)
 #   --platform <p>        image platform (default linux/amd64 — what the cluster nodes run)
 #   -o, --out <dir>       where the bundle goes (default ./dist)
 #
@@ -45,8 +40,6 @@ VERSION=""
 CHART_VERSION=""
 FROM_OCI=0
 BACKUP_IMAGE=""
-WITH_V1=0
-MONGO_IMAGE=""
 PLATFORM="linux/amd64"
 OUT_DIR="${ROOT_DIR}/dist"
 
@@ -59,11 +52,9 @@ while [ $# -gt 0 ]; do
     --chart-version) CHART_VERSION="${2:?--chart-version needs a value}"; shift 2 ;;
     --from-oci)      FROM_OCI=1; shift ;;
     --backup-image)  BACKUP_IMAGE="${2:?--backup-image needs a value}"; shift 2 ;;
-    --with-v1-tools) WITH_V1=1; shift ;;
-    --mongo-image)   MONGO_IMAGE="${2:?--mongo-image needs a value}"; WITH_V1=1; shift 2 ;;
     --platform)      PLATFORM="${2:?--platform needs a value}"; shift 2 ;;
     -o|--out)        OUT_DIR="${2:?--out needs a value}"; shift 2 ;;
-    -h|--help)       sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)       sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)               die "unknown argument: $1" "Run with --help." ;;
   esac
 done
@@ -83,7 +74,7 @@ if [ -z "${CHART_VERSION}" ] || [ -z "${VERSION}" ]; then
 fi
 
 # <section>.<key>.{repository,tag} in values.yaml — the image the chart renders
-# when nothing overrides it. Two levels deep: backup.image, upgrade.mongoImage.
+# when nothing overrides it. Two levels deep, e.g. backup.image.
 values_image() {  # values_image <section> <key>
   awk -v sec="$1" -v key="$2" '
     $0 ~ "^" sec ":" { s = 1; next }
@@ -100,19 +91,14 @@ if [ -z "${BACKUP_IMAGE}" ]; then
   BACKUP_IMAGE="$(values_image backup image)"
   [ -n "${BACKUP_IMAGE}" ] || die "could not read backup.image from ${CHART_DIR}/values.yaml" "Pass --backup-image postgres:17-alpine."
 fi
-if [ "${WITH_V1}" = "1" ] && [ -z "${MONGO_IMAGE}" ]; then
-  MONGO_IMAGE="$(values_image upgrade mongoImage)"
-  [ -n "${MONGO_IMAGE}" ] || die "could not read upgrade.mongoImage from ${CHART_DIR}/values.yaml" "Pass --mongo-image mongo:7."
-fi
 
 IMAGES=("${APP_IMAGE_REPO}:${VERSION}" "${BACKUP_IMAGE}")
-[ "${WITH_V1}" = "1" ] && IMAGES+=("${MONGO_IMAGE}")
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 mkdir -p "${OUT_DIR}"
 
-step "TaskSense ${VERSION}, chart ${CHART_VERSION}, platform ${PLATFORM}$([ "${WITH_V1}" = "1" ] && printf ', with the tools for the upgrade from the previous version')"
+step "TaskSense ${VERSION}, chart ${CHART_VERSION}, platform ${PLATFORM}"
 
 # ── chart ────────────────────────────────────────────────────────────────────
 
@@ -155,7 +141,6 @@ docker save -o "${STAGE}/images.tar" "${IMAGES[@]}"
   printf 'chart: %s\n' "${CHART_TGZ}"
   printf 'chartVersion: %s\n' "${CHART_VERSION}"
   printf 'platform: %s\n' "${PLATFORM}"
-  printf 'v1UpgradeTools: %s\n' "$([ "${WITH_V1}" = "1" ] && echo true || echo false)"
   printf 'created: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   printf 'images:\n'
   for image in "${IMAGES[@]}"; do printf '  - %s\n' "${image}"; done
@@ -187,7 +172,3 @@ cat <<EOF
     cd tasksense-bundle && ./helm-airgap-load.sh harbor.corp.internal
 
 EOF
-if [ "${WITH_V1}" = "0" ]; then
-  printf '  Upgrading a release of the previous version in place? Build it again with\n'
-  printf '  --with-v1-tools: its backup Job runs from the mongo image (docs/08-UPGRADE.md).\n\n'
-fi

@@ -49,16 +49,14 @@ tasksense.corp.internal {
 		format filter {
 			wrap json
 			# Masks the ?ticket= value and the path tokens of the inbound-mail,
-			# invite and hook routes (service-desk/inbound is a route of the
-			# previous version, kept so the same file serves both). Caddy < 2.8:
-			# put this line inside a "fields { }" block.
+			# invite and hook routes. Caddy < 2.8: put this line inside a
+			# "fields { }" block.
 			request>uri regexp "(/api/v1/(?:inbound-mail|service-desk/inbound|invites|automation/hooks)/)[^/?]+|([?&]ticket=)[^&]*" "${1}${2}***"
 		}
 	}
 
 	# Live updates (server-sent events): /api/v1/sync/stream and
-	# /api/v1/agents/events/stream (/api/v1/state/stream is the previous version's,
-	# kept so the same file serves both).
+	# /api/v1/agents/events/stream.
 	@stream path_regexp stream ^/api/v1/(sync|state|agents/events)/stream$
 	handle @stream {
 		reverse_proxy 127.0.0.1:3000 {

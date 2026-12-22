@@ -18,12 +18,8 @@
 # review is what is different about your cluster rather than a copy of
 # values.yaml. The chart's defaults are already the recommended ones (12h
 # sessions, no public API reference, no task execution); the questions below
-# are the ones with no right default. The keys are this chart's
-# (helm/tasksense/values.yaml): databaseUrl, not the previous version's
-# mongodbUri.
-#
-# Upgrading a release of the previous version is not this: it keeps the release and its values,
-# with upgrade.fromV1 — docs/08-UPGRADE.md.
+# are the ones with no right default. The keys are those of
+# helm/tasksense/values.yaml.
 
 # shellcheck source=../lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib.sh"

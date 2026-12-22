@@ -9,10 +9,6 @@ Requires OpenShift 4.12 or newer (Kubernetes 1.25) and Helm 3.14+. Nothing
 cluster-scoped is installed: no SCC, no CRD, no ClusterRole — a namespace admin
 can install it.
 
-Upgrading a release of the previous version (Node.js + MongoDB) in place follows
-[08-UPGRADE › In place on Kubernetes and OpenShift](08-UPGRADE.md#a-in-place-on-kubernetes-and-openshift),
-with `oc` for `kubectl` and the overlay below in front of your values file.
-
 ---
 
 ## Install

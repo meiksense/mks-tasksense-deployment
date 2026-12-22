@@ -12,11 +12,6 @@ applied within a minute on every server — no configuration file, no restart.
 `LICENSE_KEY` in the configuration is still read while no licence has been
 installed from the panel.
 
-**Upgrading from the previous version** (Node.js + MongoDB): keep your
-`LICENSE_KEY` line. It is the same key, verified the same way; there is nothing
-to request or re-issue. When convenient, paste it into Admin → Licence (below)
-and remove the line.
-
 ---
 
 ## Without a licence

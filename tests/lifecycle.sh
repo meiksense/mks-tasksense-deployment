@@ -15,8 +15,7 @@
 # Offline, no daemon, bash 3.2 or newer. Each case runs in a fresh sandbox copy
 # of the repository; preflight is replaced there by a stub that passes, because
 # its own suite (tests/preflight-checks.sh) covers it and the host running this
-# should not decide whether an upgrade test passes. The upgrade from the previous version has its
-# own suite, tests/upgrade-v1.sh.
+# should not decide whether an upgrade test passes.
 
 # shellcheck disable=SC2016,SC2012  # the single-quoted snippets run in another shell; backups are listed by our own names
 
@@ -77,10 +76,10 @@ lacks "external: the password is in no command line" "Sup3rS3cret" "$(docker_cal
 lacks "external: nor in what it says" "Sup3rS3cret" "${out}"
 
 fresh
-export FAKE_RUNNING="tasksense-worker tasksense-mongo"
+export FAKE_RUNNING="tasksense-worker tasksense-lb"
 "${SANDBOX}/scripts/install.sh" >/dev/null 2>&1
 before "a worker whose profile was switched off is stopped" "^stop -t 45 tasksense-worker" " up -d$"
-before "and the previous version's MongoDB, which runs only for an import" "^stop -t 45 tasksense-mongo" " up -d$"
+before "and a load balancer whose profile was switched off" "^stop -t 45 tasksense-lb" " up -d$"
 
 fresh "POSTGRES_PASSWORD="
 out="$("${SANDBOX}/scripts/install.sh" 2>&1)"; rc=$?
@@ -217,16 +216,16 @@ out="$("${SANDBOX}/scripts/restore.sh" "${A}" --yes 2>&1)"; rc=$?
 check "a backup from a newer version is refused" "1" "${rc}"
 contains "with the way forward" "Upgrade first, then restore" "${out}"
 
-# An archive of the previous version (a mongodump) restores into that version
-# only — told by its contents, not by its 1.1.6.
-mkdir -p "${WORK}/v1-archive"
-printf 'dump' > "${WORK}/v1-archive/mongodb.archive.gz"
-printf '{\n  "version": "1.1.6",\n  "dbMode": "bundled"\n}\n' > "${WORK}/v1-archive/manifest.json"
-tar czf "${SANDBOX}/backups/tasksense-pre-v2-20261201-000000Z.tar.gz" -C "${WORK}/v1-archive" .
+# An archive backup.sh did not write — its manifest names no PostgreSQL
+# database — is refused.
+mkdir -p "${WORK}/other-archive"
+printf 'dump' > "${WORK}/other-archive/data.bin"
+printf '{\n  "createdAt": "2026-12-01T00:00:00Z"\n}\n' > "${WORK}/other-archive/manifest.json"
+tar czf "${SANDBOX}/backups/tasksense-other-20261201-000000Z.tar.gz" -C "${WORK}/other-archive" .
 : > "${FAKE_LOG}"
-out="$("${SANDBOX}/scripts/restore.sh" "${SANDBOX}/backups/tasksense-pre-v2-20261201-000000Z.tar.gz" --yes 2>&1)"; rc=$?
-check "an archive of the previous version is refused" "1" "${rc}"
-contains "saying it restores into that version only" "an archive of the previous version (Node.js + MongoDB); it restores into that version only" "${out}"
+out="$("${SANDBOX}/scripts/restore.sh" "${SANDBOX}/backups/tasksense-other-20261201-000000Z.tar.gz" --yes 2>&1)"; rc=$?
+check "an archive backup.sh did not write is refused" "1" "${rc}"
+contains "saying so" "was not taken by this backup.sh" "${out}"
 check "before anything was stopped" "0" "$(grep -c '^stop' "${FAKE_LOG}" || true)"
 
 fresh "${OWN[@]}"
@@ -250,9 +249,6 @@ out="$("${SANDBOX}/scripts/upgrade.sh" "${CUR}" 2>&1)"; rc=$?
 check "the same version is refused" "1" "${rc}"
 out="$("${SANDBOX}/scripts/upgrade.sh" next 2>&1)"; rc=$?
 check "a non-version is refused" "1" "${rc}"
-out="$("${SANDBOX}/scripts/upgrade.sh" "${NEXT}" --from-v1 2>&1)"; rc=$?
-check "--from-v1 on a configuration of this version is refused" "1" "${rc}"
-contains "saying what it is for" "--from-v1 is for a configuration of the previous version (MongoDB)" "${out}"
 check "and none of them changed anything" "${CUR}" "$(envv TASKSENSE_VERSION)"
 
 fresh
@@ -312,7 +308,7 @@ check "a version that fails after its migrations: exit 1" "1" "${rc}"
 contains "the data is restored, not left migrated" "with the database restored" "${out}"
 contains "and the claim that nothing was lost says why it is true" "the application was stopped before the backup was taken" "${out}"
 before "the pre-upgrade backup is what is restored" "run --rm -T migrate$" "pg_restore"
-check "the previous version is configured again" "${CUR}" "$(envv TASKSENSE_VERSION)"
+check "the version before the upgrade is configured again" "${CUR}" "$(envv TASKSENSE_VERSION)"
 
 fresh
 export FAKE_RUNNING="tasksense-app tasksense-postgres" FAKE_PENDING=1 FAKE_BAD_VERSION="${NEXT}" FAKE_BAD_STAGE=migrate
@@ -327,7 +323,7 @@ out="$("${SANDBOX}/scripts/upgrade.sh" "${NEXT}" 2>&1)"; rc=$?
 check "a failure with nothing migrated: exit 1" "1" "${rc}"
 contains "says nothing was lost, and why that is true" "no migration ran, so the database is as ${CUR} left it" "${out}"
 lacks "and restores nothing it does not need to" "pg_restore" "$(docker_calls)"
-check "the previous version is configured again" "${CUR}" "$(envv TASKSENSE_VERSION)"
+check "the version before the upgrade is configured again" "${CUR}" "$(envv TASKSENSE_VERSION)"
 
 fresh
 export FAKE_RUNNING="tasksense-app tasksense-postgres" FAKE_DUMP_FAIL=1
@@ -372,8 +368,8 @@ contains "with both ways forward named" "--app-only" "${out}"
 
 fresh
 out="$("${SANDBOX}/scripts/rollback.sh" 1.0.9 --app-only --yes 2>&1)"; rc=$?
-check "back to a version below 1.1.0 without an upgrade from it recorded: refused" "1" "${rc}"
-contains "because only the previous version had one, and it runs on MongoDB, from its own files" "is a release of the previous version: it runs on MongoDB" "${out}"
+check "back to a version below 1.1.0: refused" "1" "${rc}"
+contains "because these files do not run it" "1.0.9 is older than these deployment files support (1.1.0+)" "${out}"
 
 out="$("${SANDBOX}/scripts/rollback.sh" "${NEXT}" --app-only --yes 2>&1)"; rc=$?
 check "a newer version is not a rollback" "1" "${rc}"

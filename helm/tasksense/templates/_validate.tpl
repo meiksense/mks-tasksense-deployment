@@ -10,53 +10,16 @@ reports the real problem rather than a nil-pointer error further down.
 {{- define "tasksense.validate" -}}
 {{- $v := .Values -}}
 
-{{- /* ── values from the previous version's chart 1.0, reused wholesale ──── */ -}}
-{{- if not (and (hasKey $v "config") (hasKey $v "worker") (hasKey $v "certs") (hasKey $v "global")) -}}
-{{- fail "these values come from the previous version's chart 1.0 (no config / worker / certs / global block). That is what `helm upgrade --reuse-values` does across chart versions: it drops every default the new chart adds. Upgrade with your own file instead: `helm upgrade ... -f my-values.yaml` (or --reset-then-reuse-values on Helm >= 3.14). docs/02-INSTALL-KUBERNETES.md, \"Upgrade\"." -}}
-{{- end -}}
-
-{{- /* The same, from an earlier chart that had none of the blocks below. */ -}}
+{{- /* ── values reused wholesale ───────────────────────────────────────────
+       `helm upgrade --reuse-values` across chart versions keeps the old
+       release's values and drops every default the new chart adds, so whole
+       blocks go missing. */ -}}
 {{- $missing := list -}}
-{{- range $k := list "redis" "autoscaling" "podDisruptionBudget" "strategy" "jiraSync" "automationWorker" "upgrade" -}}
+{{- range $k := list "global" "config" "worker" "certs" "redis" "autoscaling" "podDisruptionBudget" "strategy" "jiraSync" "automationWorker" -}}
 {{- if not (hasKey $v $k) -}}{{- $missing = append $missing $k -}}{{- end -}}
 {{- end -}}
 {{- if $missing -}}
-{{- fail (printf "these values come from an earlier chart (no %s block). That is what `helm upgrade --reuse-values` does across chart versions: it drops every default the new chart adds. Upgrade with your own file instead: `helm upgrade ... -f my-values.yaml` (or --reset-then-reuse-values on Helm >= 3.14). docs/02-INSTALL-KUBERNETES.md, \"Upgrade\"." (join " / " $missing)) -}}
-{{- end -}}
-
-{{- /* ── a values file of the previous version, or the upgrade from one ─
-       The previous version (Node.js + MongoDB) and this chart both number
-       their releases 1.1.x, so the running release is told by its data store
-       (tasksense.previousStore), never by its version. */ -}}
-{{- $u := $v.upgrade | default (dict) -}}
-{{- $fromV1 := eq (include "tasksense.fromV1" .) "true" -}}
-{{- if and $v.mongodbUri (not $fromV1) -}}
-{{- fail "mongodbUri is a setting of the previous version (Node.js + MongoDB): TaskSense 1.1.0 and later run on PostgreSQL (databaseUrl). To bring its data over, keep it and set upgrade.fromV1=true (docs/08-UPGRADE.md); once the upgrade is done, remove it." -}}
-{{- end -}}
-{{- $prev := include "tasksense.previousVersion" . -}}
-{{- $store := include "tasksense.previousStore" . -}}
-{{- if and .Release.IsUpgrade (eq $store "mongodb") (not $fromV1) -}}
-{{- fail (printf "this release runs TaskSense %s, the previous version (Node.js + MongoDB); this chart is TaskSense 1.1.0 and later (PostgreSQL). Upgrading in place is a data migration, and it has to be asked for: scale the previous version to 0, then --set upgrade.fromV1=true with databaseUrl and upgrade.mongodbUri. docs/08-UPGRADE.md" ($prev | default "(version unknown)")) -}}
-{{- end -}}
-{{- if $fromV1 -}}
-{{- if eq $store "postgresql" -}}
-{{- fail (printf "upgrade.fromV1=true, but this release already runs TaskSense %s on PostgreSQL: the import from the previous version would copy the old MongoDB over what users did since. Set upgrade.fromV1=false." $prev) -}}
-{{- end -}}
-{{- if and (eq $store "mongodb") (gt (int (include "tasksense.previousReadyPods" .)) 0) (ne (toString (index $u "allowRunningV1")) "true") -}}
-{{- fail (printf "upgrade.fromV1=true while %s pod(s) of TaskSense %s, the previous version, still serve: they would keep writing to the MongoDB being copied. Scale it to 0 first: kubectl -n %s scale deploy -l app.kubernetes.io/instance=%s --replicas=0 (or upgrade.allowRunningV1=true for a rehearsal on a copy)." (include "tasksense.previousReadyPods" .) $prev .Release.Namespace .Release.Name) -}}
-{{- end -}}
-{{- if and (not $v.existingSecret) (not (index $u "mongodbUri")) (not $v.mongodbUri) -}}
-{{- fail "upgrade.fromV1=true needs the previous version's database: upgrade.mongodbUri (its mongodbUri), or MONGODB_URI in existingSecret" -}}
-{{- end -}}
-{{- if and (index $u "mongodbUri") (not (regexMatch "^mongodb(\\+srv)?://" (toString (index $u "mongodbUri")))) -}}
-{{- fail "upgrade.mongodbUri must start with mongodb:// or mongodb+srv://" -}}
-{{- end -}}
-{{- if and (eq (toString (index $u "backupMongo")) "true") (not $v.backup.enabled) -}}
-{{- fail "upgrade.backupMongo=true takes the previous version's mongodump onto the backups claim, which needs backup.enabled=true (with its claim). Without it, back MongoDB up with your own tooling and set upgrade.backupMongo=false." -}}
-{{- end -}}
-{{- if and .Release.IsUpgrade (eq (toString (index $u "backupMongo")) "true") $v.backup.enabled $prev (not (lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "tasksense.backupClaimName" .))) -}}
-{{- fail (printf "upgrade.backupMongo=true, but the backups claim %s does not exist (the previous version ran without backup.enabled): the mongodump would wait for it until the upgrade times out. Back MongoDB up with your own tooling and set upgrade.backupMongo=false." (include "tasksense.backupClaimName" .)) -}}
-{{- end -}}
+{{- fail (printf "these values have no %s block. That is what `helm upgrade --reuse-values` does across chart versions: it drops every default the new chart adds. Upgrade with your own file instead: `helm upgrade ... -f my-values.yaml` (or --reset-then-reuse-values on Helm >= 3.14). docs/02-INSTALL-KUBERNETES.md, \"Upgrade\"." (join " / " $missing)) -}}
 {{- end -}}
 
 {{- /* ── how many API processes ────────────────────────────────────────── */ -}}
@@ -103,8 +66,8 @@ reports the real problem rather than a nil-pointer error further down.
 {{- end -}}
 {{- end -}}
 
-{{- /* ── Redis: kept from the previous version, not used — still exactly one
-       connection, never half of one, so its values file means the same. */ -}}
+{{- /* ── Redis: optional, currently unused — still exactly one connection,
+       never half of one. */ -}}
 {{- $urlFromSecret := and $r.existingSecret $r.existingSecretKey -}}
 {{- $sentinels := include "tasksense.csv" $r.sentinels -}}
 {{- $cluster := include "tasksense.csv" $r.clusterNodes -}}
@@ -189,22 +152,6 @@ reports the real problem rather than a nil-pointer error further down.
 {{- end -}}
 {{- end -}}
 
-{{- /* ── renamed in the previous version's chart 1.1.0 ──────────────────
-       Its chart numbers overlap this one's: these renames happened in the
-       previous version's chart line, not in this chart's 1.1.0. */ -}}
-{{- if hasKey $v.migrations "hook" -}}
-{{- fail "migrations.hook was replaced in the previous version's chart 1.1.0: use migrations.enabled (the pre-install/pre-upgrade Job, default true) and migrations.backoffLimit" -}}
-{{- end -}}
-{{- if hasKey $v.migrations "onBoot" -}}
-{{- fail "migrations.onBoot was removed: MIGRATE_ON_START is false while migrations.enabled=true (the Job migrates) and true with migrations.enabled=false (the processes migrate at boot)" -}}
-{{- end -}}
-{{- if hasKey $v "storageMaxFileMb" -}}
-{{- fail "storageMaxFileMb moved to config.storageMaxFileMb in the previous version's chart 1.1.0" -}}
-{{- end -}}
-{{- if kindIs "string" $v.backup.image -}}
-{{- fail (printf "backup.image is a map since the previous version's chart 1.1.0 so it can follow global.imageRegistry: backup.image.repository / backup.image.tag (you have %q)" $v.backup.image) -}}
-{{- end -}}
-
 {{- /* ── task execution stays off ──────────────────────────────────────── */ -}}
 {{- if hasKey $v.config "agentExecutor" -}}
 {{- $ae := include "tasksense.onOff" $v.config.agentExecutor -}}
@@ -222,12 +169,10 @@ reports the real problem rather than a nil-pointer error further down.
       "JIRA_SYNC_RUNNER" "set from jiraSync.enabled"
       "SYNC_WORKER_PORT" "use jiraSync.port"
       "MIGRATE_ON_START" "set from migrations.enabled"
-      "MIGRATE_ON_BOOT" "the previous version's; this one uses MIGRATE_ON_START, set from migrations.enabled"
       "TMPDIR" "fixed to /app/data/tmp"
       "GOMEMLIMIT" "use heapMb / worker.heapMb / jiraSync.heapMb / automationWorker.heapMb"
       "SSL_CERT_DIR" "set when certs.* mounts /certs"
       "DATABASE_URL" "a secret: databaseUrl or existingSecret"
-      "MONGODB_URI" "a secret: upgrade.mongodbUri or existingSecret"
       "STORAGE_SECRET" "a secret: storageSecret or existingSecret"
       "LICENSE_KEY" "a secret: licenseKey or existingSecret"
       "METRICS_TOKEN" "a secret: metrics.token or existingSecret"
@@ -350,7 +295,7 @@ reports the real problem rather than a nil-pointer error further down.
 {{- fail (printf "logging.format must be json or text (got %s)" (toString $v.logging.format)) -}}
 {{- end -}}
 {{- if not (has (toString $v.logging.level) (list "debug" "info" "warn" "error" "verbose" "log" "fatal")) -}}
-{{- fail (printf "logging.level must be one of debug, info, warn, error (the previous version's verbose, log, fatal are accepted too; got %s)" (toString $v.logging.level)) -}}
+{{- fail (printf "logging.level must be one of debug, info, warn, error (also accepted: verbose, log, fatal; got %s)" (toString $v.logging.level)) -}}
 {{- end -}}
 {{- if lt (int64 (include "tasksense.str" $v.config.sessionTtlHours | default "0")) 0 -}}
 {{- fail "config.sessionTtlHours must be 0 or more (0 = sessions never expire)" -}}

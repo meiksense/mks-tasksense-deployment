@@ -37,17 +37,11 @@ soft_runtime() {
 }
 
 # fresh    — no configuration here yet
-# v1       — a configuration of the previous version (Node.js + MongoDB, told
-#            by its data store — env_is_v1): it is upgraded, not
-#            reconfigured, and nothing else here may touch it
 # stopped  — configured, but nothing is running
 # running  — containers are up (healthy or not; the panel says which)
 detect_state() {
   STATE=fresh
   [ -f "${ENV_FILE}" ] || return 0
-
-  STATE=v1
-  env_is_v1 && return 0
 
   STATE=stopped
   soft_runtime || return 0
@@ -80,9 +74,6 @@ state_line() {
       ;;
     stopped)
       printf '%s · %sstopped%s · %s' "${version:-?}" "$C_YELLOW" "$C_OFF" "${address:-no APP_URL}"
-      ;;
-    v1)
-      printf '%s · %sthe previous version (Node.js + MongoDB) — upgrade it%s' "${version:-?}" "$C_YELLOW" "$C_OFF"
       ;;
     *)
       printf 'not installed on this host'
@@ -125,48 +116,6 @@ EOF
   esac
 }
 
-# A configuration of the previous version. The wizard's questions would turn it
-# into a fresh file and an empty database beside the old one; what it needs is the
-# upgrade, which converts it and brings the data across. So that is the only
-# way forward offered — and it asks before it changes anything.
-V2_VERSION="$(env_value TASKSENSE_VERSION "${EXAMPLE_FILE}")"
-UPGRADE_CMD="./scripts/upgrade.sh ${V2_VERSION:-${MIN_APP_VERSION}} --from-v1"
-
-v1_explain() {
-  cat <<EOF
-
-  ${ENV_FILE} is a TaskSense $(env_value TASKSENSE_VERSION) configuration of the
-  previous version, which runs on MongoDB (Node.js); TaskSense ${V2_VERSION:-${MIN_APP_VERSION}} runs
-  on PostgreSQL. This directory does not reconfigure it — the upgrade converts
-  it and imports the data:
-
-    ${C_BOLD}${UPGRADE_CMD}${C_OFF}
-
-  It keeps the previous version's configuration and takes its backup first,
-  never writes to MongoDB, and ./scripts/rollback.sh goes back to it. Read
-  docs/08-UPGRADE.md before you start: the service desk, ITSM and ITAM are not
-  in TaskSense ${MIN_APP_VERSION} yet — installations that use them stay on the previous
-  version for now.
-
-EOF
-}
-
-v1_menu() {
-  ui_banner "$(state_line)"
-  v1_explain
-  ui_menu "What now?" \
-    "Upgrade to ${V2_VERSION:-${MIN_APP_VERSION}}|${UPGRADE_CMD} — shows what it will do and asks first" \
-    "Check this host|requirements only — nothing is changed" \
-    "Documentation|docs/08-UPGRADE.md and the rest of docs/" \
-    "Quit|"
-  case "${UI_CHOICE}" in
-    1) "${SCRIPT_DIR}/upgrade.sh" "${V2_VERSION:-${MIN_APP_VERSION}}" --from-v1 ;;
-    2) "${SCRIPT_DIR}/preflight.sh" --host-only || true ;;
-    3) doc_index ;;
-    4) exit 0 ;;
-  esac
-}
-
 verify_prompt() {
   ui_ask "Path to the release archive" "" \
     "The tasksense-onprem-<version>.tar.gz you downloaded. SHA256SUMS, SHA256SUMS.sig and cosign.pub must be beside it."
@@ -196,7 +145,7 @@ doc_index() {
     docs/05-IDENTITY.md          Active Directory, LDAP, OIDC
     docs/06-SECURITY.md          written for a security review
     docs/07-BACKUP-DR.md         backups, and restoring one
-    docs/08-UPGRADE.md           upgrades and rollbacks — and from the previous version
+    docs/08-UPGRADE.md           upgrades and rollbacks
     docs/09-MONITORING.md        Prometheus metrics and structured logs
 
   ${C_BOLD}When something is wrong${C_OFF}
@@ -224,8 +173,6 @@ main() {
     -h|--help|help) usage; exit 0 ;;
     install|setup)
       shift
-      detect_state
-      if [ "${STATE}" = "v1" ]; then v1_explain; exit 1; fi
       run_wizard "$@"; exit $? ;;
     preflight)      shift; "${SCRIPT_DIR}/preflight.sh" "$@"; exit $? ;;
     rollback)
@@ -237,19 +184,15 @@ main() {
       [ "${STATE}" = "fresh" ] && die "nothing is installed here" \
         "There is no ${ENV_FILE}, so there is nothing running to work with." \
         "Run ./tasksense to install."
-      if [ "${STATE}" = "v1" ]; then v1_explain; exit 1; fi
       run_panel "$@"; exit $? ;;
     "") ;;
     *)  die "unknown command: $1" "Run ./tasksense --help." ;;
   esac
 
   detect_state
-  # Said before the terminal check, so a pipe is told the way forward too.
-  if [ "${STATE}" = "v1" ] && [ ! -t 0 ]; then v1_explain; exit 1; fi
   ui_require_tty
   case "${STATE}" in
     fresh) fresh_menu ;;
-    v1)    v1_menu ;;
     *)     run_panel ;;
   esac
 }

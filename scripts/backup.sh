@@ -22,8 +22,7 @@
 #
 # This is the disaster-recovery path. The application's own nightly
 # per-workspace archives exclude credentials and file contents; they cannot
-# rebuild an installation. This can. (An archive of the previous version — a
-# mongodump — restores only into that version.) The archive holds the database and, unless
+# rebuild an installation. This can. The archive holds the database and, unless
 # --no-config, STORAGE_SECRET: store it where you would store a database dump
 # (docs/07-BACKUP-DR.md).
 
@@ -45,7 +44,7 @@ while [ $# -gt 0 ]; do
     --label)      LABEL="${2:?--label needs a name}"; shift 2 ;;
     # For upgrade.sh and restore.sh: write the archive's path to this file.
     --record)     RECORD="${2:?--record needs a file}"; shift 2 ;;
-    -h|--help)    sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)            die "unknown option: $1" "Run with --help." ;;
   esac
 done
@@ -54,7 +53,6 @@ case "${LABEL}" in *[!a-z0-9-]*) die "--label takes lower-case letters, digits a
 
 detect_runtime
 require_env_file
-migrate_legacy_env
 
 umask 077
 mkdir -p "${OUTPUT_DIR}"

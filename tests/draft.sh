@@ -50,9 +50,6 @@ check "no branch of the volume question calls die" "0" "$(printf '%s' "${VOLUME_
 check "and it asks about the candidate, not a compose/.env that may not exist" "1" \
   "$(grep -c 'ENV_FILE="${CANDIDATE}" postgres_volume_exists' "${ROOT}/scripts/wizard/install.sh")"
 
-check "and it never removes the previous version's database" "0" \
-  "$(printf '%s' "${VOLUME_BRANCH}" | grep -c 'volume rm "${MONGO_VOLUME}"' || true)"
-
 check "a mistyped confirmation deletes nothing" "1" \
   "$(sed -n '/Type %sDELETE%s to confirm/,/esac/p' "${ROOT}/scripts/wizard/install.sh" \
      | grep -c 'the volume is untouched')"

@@ -19,10 +19,10 @@
 #            runs once per period under a PostgreSQL advisory lock.
 #   lb       (new) a load balancer on BIND_ADDRESS:HTTP_PORT, where the app
 #            used to be, so the reverse proxy in front needs no change.
-#   redis    (profile bundled-redis) OPTIONAL — not used by TaskSense.
-#            Kept, with REDIS_URL / REDIS_SENTINELS / REDIS_CLUSTER_NODES, for a
-#            possible later use after load tests. TaskSense ignores them; the copies
-#            never wait for it and never need it.
+#   redis    (profile bundled-redis) OPTIONAL — currently unused. Reserved,
+#            with REDIS_URL / REDIS_SENTINELS / REDIS_CLUSTER_NODES, for a
+#            possible later use. TaskSense ignores them; the copies never wait
+#            for it and never need it.
 #
 # The import worker (import-worker profile) is optional: every copy runs
 # WORKER_ROLE=api, which never runs an import. See docs/15-SCALING-AND-HA.md.
@@ -34,8 +34,8 @@ x-logging: &logging
     max-size: "50m"
     max-file: "5"
 
-# Kept from the previous version, currently unused: REDIS_URL from .env when you run your
-# own; otherwise the bundled one, when BUNDLED_REDIS_PASSWORD says it is in
+# Optional, currently unused: REDIS_URL from .env when you run your own;
+# otherwise the bundled one, when BUNDLED_REDIS_PASSWORD says it is in
 # use; otherwise empty. `environment` outranks `env_file`, so the first case
 # has to be spelled out or it would be replaced.
 x-redis-env: &redis-env
@@ -138,7 +138,7 @@ services:
     # line, where `ps` on this host would show it. No persistence: no RDB
     # snapshots, no AOF, no volume. Everything in it — URL tickets, lockout
     # and rate-limit counters, the status of jobs a browser is polling,
-    # pub/sub — is short-lived. OPTIONAL and unused (kept from the previous version).
+    # pub/sub — is short-lived. Optional, currently unused.
     # noeviction: a full Redis refuses writes rather than silently dropping a
     # lockout count.
     user: redis

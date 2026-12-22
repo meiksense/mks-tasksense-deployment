@@ -4,10 +4,10 @@
 #
 #   tests/external-db.sh
 #
-# The previous version once shipped a compose file that set the database address in its
-# `environment:` block, which outranks `env_file:`, so a connection string
-# written into .env was read, ignored, and silently replaced with the bundled
-# container's. Nothing failed; the installation simply used the wrong database.
+# A compose file that sets the database address in its `environment:` block,
+# which outranks `env_file:`, reads a connection string written into .env,
+# ignores it, and silently replaces it with the bundled container's. Nothing
+# fails; the installation simply uses the wrong database.
 #
 # Here the bundled database is the bundled-postgres profile: remove it from
 # COMPOSE_PROFILES, set DATABASE_URL, and the database container is not part of
@@ -74,7 +74,7 @@ fixture_env "${WORK}/bundled.env"
 check "the default: bundled" "bundled tasksense" "$(which_db "${WORK}/bundled.env")"
 
 # The credentials for a database somebody else administers are not ours to
-# demand — the previous version's install.sh once refused to start without them.
+# demand: install.sh must start without them.
 sandbox "${WORK}/sb"
 printf '#!/usr/bin/env bash\nexit 0\n' > "${SANDBOX}/scripts/preflight.sh"
 external "${SANDBOX}/compose/.env" "${THEIRS}"

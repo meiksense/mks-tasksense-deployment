@@ -26,10 +26,6 @@
 # Policy the wizard enforces rather than asks: AGENT_EXECUTOR is always off (no
 # execution sandbox ships on-premise), and the import worker always comes with
 # WORKER_ROLE=api.
-#
-# A configuration of the previous version (Node.js + MongoDB) is never edited
-# here: the upgrade converts it, with its data — ./scripts/upgrade.sh <version>
-# --from-v1.
 
 # shellcheck source=../lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib.sh"
@@ -92,13 +88,6 @@ load_current() {
     case "${key}" in *[!A-Z0-9_]*|"") continue ;; esac
     cfg_set "${key}" "${line#*=}"
   done < "${from}"
-  # The previous version's SWAGGER_ENABLED is API_DOCS_ENABLED now. Its value
-  # carries over unless the new name already holds one (then the old line is
-  # ignored by the application anyway), and the old line is not written back.
-  if cfg_has SWAGGER_ENABLED; then
-    [ -n "$(cfg_get API_DOCS_ENABLED)" ] || cfg_set API_DOCS_ENABLED "$(cfg_get SWAGGER_ENABLED)"
-    unset 'ANSWER[SWAGGER_ENABLED]'
-  fi
 }
 
 # COMPOSE_PROFILES holds independent answers — which database, whether a
@@ -405,16 +394,16 @@ section_signin() {
   esac
 }
 
-# There are no LDAP_* environment variables any more — directory sign-in is
+# There are no LDAP_* environment variables — directory sign-in is
 # configured by the workspace administrator inside the application, where every
 # directory (several independent domains, if the organisation has them) gets an
 # encrypted bind password and its own live connection test, and changes apply
 # without a restart. The wizard therefore has nothing to write and nothing to
-# probe; its job is to say where the setting moved and how the first
+# probe; its job is to say where the setting lives and how the first
 # administrator gets in to reach it.
 signin_ldap() {
   printf '\n'
-  ok "nothing to configure here — LDAP moved into the application"
+  ok "nothing to configure here — LDAP is configured in the application"
   ui_text "After the install: sign in as the administrator (FIRST_ADMIN_EMAIL — claim the account with \"Create account\" on the login screen, which sets its password), then open Admin → Authentication. Add your directories there — server URL, service account, base DN, user filter, group-to-role mapping, and the CA certificate pasted as text (no file mounts). Every directory has a live \"Test connection\" that runs the same code sign-in does."
   ui_hint "Self-registration is closed by default on-premise, so once LDAP is on, accounts only come from your directory or an invite — docs/05-IDENTITY.md."
 }
@@ -678,11 +667,6 @@ configure_all() {
 # --edit: one section at a time, against what is already there.
 configure_edit() {
   local target="${1:-${ENV_FILE}}"
-  # Rendering the previous version's file as this version's would describe an
-  # empty database beside the old one, and throw the conversion upgrade.sh does
-  # away.
-  env_is_v1 "${target}" && die "${target} is a TaskSense $(env_value TASKSENSE_VERSION "${target}") configuration of the previous version (Node.js + MongoDB) — it is upgraded, not edited here" \
-    "./scripts/upgrade.sh $(release_version) --from-v1   converts it and brings the data across (docs/08-UPGRADE.md)"
   load_current "${target}"
   while true; do
     ui_menu "Which settings?" \

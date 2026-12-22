@@ -11,30 +11,15 @@ Jira-compatible API. This repository is the **deployment surface only**: there
 is no application source here. The image is pre-built, signed and versioned,
 and you pull it from our private registry with a pull-only robot account.
 
-**TaskSense 1.1.0** runs on **Go and PostgreSQL 17** (the previous version ran
-on Node.js and MongoDB). The web interface, the API and sign-in are unchanged.
-
 **No component of a running installation contacts the internet.** Identity,
 mail, object storage and — if you use the AI features — the language model all
 point at services inside your own network.
 [docs/06-SECURITY.md](docs/06-SECURITY.md) shows how to verify that rather than
 take our word for it.
 
-> **Upgrading from the previous version (Node.js + MongoDB)?** Read
-> [docs/08-UPGRADE.md](docs/08-UPGRADE.md#upgrading-from-the-previous-version)
-> first. An installation on the previous version's 1.1.x (best its last
-> release, 1.1.6) upgrades to TaskSense 1.1.0 in place, side by side, or as a
-> fresh install with a Jira re-sync — although 1.1.0 is a lower number than
-> 1.1.6. Its data moves from MongoDB to PostgreSQL, and MongoDB is never
-> changed, so the previous version stays available for a rollback.
->
 > **Not in TaskSense 1.1.0:** the service desk, ITSM and ITAM (customer portal,
 > SLAs, queues, request types, assets). They are designed separately and come
-> in a later release. **An installation that uses them stays on the previous
-> version until then.**
->
-> **Installing or running the previous version?** Use its own deployment files:
-> <https://github.com/meiksense/tasksense-deployment>.
+> in a later release.
 
 ---
 
@@ -199,8 +184,8 @@ up either kind. Full guide: [docs/16-EXTERNAL-DATABASES.md](docs/16-EXTERNAL-DAT
 | reach nothing | the offline bundle: `oras pull registry.meiksense.com/tasksense/mks-tasksense-offline:1.1.0`, `verify-signature.sh`, carry in, `install.sh --offline` | [13 › Air-gapped](docs/13-REGISTRY-ACCESS.md#no-route-out-air-gapped) |
 
 The robot account is pull-only and per customer: a username of the form
-`robot$<customer>` (single-quote it in commands) and a token. The offline bundle — deployment files, the TaskSense and
-`postgres:17-alpine` images (and `mongo:7`, for the upgrade import from the previous version),
+`robot$<customer>` (single-quote it in commands) and a token. The offline
+bundle — deployment files, the TaskSense and `postgres:17-alpine` images,
 checksums, cosign signature, SBOM and Trivy report — is private and pulled
 with the same robot account. The public
 [Releases](https://github.com/meiksense/mks-tasksense-deployment/releases) page
@@ -245,7 +230,7 @@ PostgreSQL and attachments take the rest. Sizing:
 | [05-IDENTITY](docs/05-IDENTITY.md) | wiring up Active Directory, LDAP or SSO |
 | [06-SECURITY](docs/06-SECURITY.md) | **reviewing this for a security committee** |
 | [07-BACKUP-DR](docs/07-BACKUP-DR.md) | responsible for backups and recovery (RPO 24 h / RTO 1 h) |
-| [08-UPGRADE](docs/08-UPGRADE.md) | planning an upgrade — **from the previous version (Node.js + MongoDB) to 1.1.0**, from one 1.1.0-or-later release to the next, or a rollback |
+| [08-UPGRADE](docs/08-UPGRADE.md) | planning an upgrade from one release to the next, or a rollback |
 | [09-MONITORING](docs/09-MONITORING.md) | wiring up Prometheus, alerts or a SIEM |
 | [10-TROUBLESHOOTING](docs/10-TROUBLESHOOTING.md) | debugging a broken install |
 | [11-SIZING](docs/11-SIZING.md) | working out CPU, memory and disk |
@@ -254,7 +239,7 @@ PostgreSQL and attachments take the rest. Sizing:
 | [14-LICENSING](docs/14-LICENSING.md) | asking what the licence key does |
 | [15-SCALING-AND-HA](docs/15-SCALING-AND-HA.md) | asking "can we run two?" — and what HA means here |
 | [16-EXTERNAL-DATABASES](docs/16-EXTERNAL-DATABASES.md) | connecting your own PostgreSQL |
-| [17-ENVIRONMENT](docs/17-ENVIRONMENT.md) | looking up any setting, with the recommended value and its name in the previous version |
+| [17-ENVIRONMENT](docs/17-ENVIRONMENT.md) | looking up any setting, with the recommended value |
 | [18-PRE-INSTALL-CHECKLIST](docs/18-PRE-INSTALL-CHECKLIST.md) | **preparing an on-premise install**: firewall, certificates, accounts, who does what |
 
 ---
@@ -268,7 +253,7 @@ PostgreSQL and attachments take the rest. Sizing:
 | [`compose/.env.example`](compose/.env.example) | Option A configuration template — copy to `compose/.env`. **The only file you edit.** |
 | [`compose/certs/`](compose/certs/) | Your CA bundle; mounted read-only at `/certs` in every container |
 | [`helm/tasksense/`](helm/tasksense/) | **Option B** — the Helm chart, also published at `oci://registry.meiksense.com/tasksense/charts/tasksense` |
-| [`scripts/`](scripts/) | `preflight`, `install`, `upgrade`, `rollback`, `backup`, `restore`, `import-v1`, `load-images`, `verify-signature`, `collect-diagnostics`, `helm-airgap-bundle` / `-load` |
+| [`scripts/`](scripts/) | `preflight`, `install`, `upgrade`, `rollback`, `backup`, `restore`, `load-images`, `verify-signature`, `collect-diagnostics`, `helm-airgap-bundle` / `-load` |
 | [`examples/nginx.conf`](examples/nginx.conf), [`examples/Caddyfile`](examples/Caddyfile) | Reverse-proxy configurations: streams, uploads, keep-alive, safe logging |
 | [`examples/prometheus-alerts.yaml`](examples/prometheus-alerts.yaml) | Alert rules for Compose and Kubernetes |
 | [`docs/`](docs/) | Everything above |
@@ -281,7 +266,6 @@ PostgreSQL and attachments take the rest. Sizing:
 ./scripts/preflight.sh                  # check the host and .env
 ./scripts/install.sh                    # first install
 ./scripts/upgrade.sh 1.2.0              # preflight, backup, migrate, start, verify
-./scripts/upgrade.sh 1.1.0 --from-v1    # the upgrade from the previous version (Node.js + MongoDB) — read docs/08-UPGRADE.md first
 ./scripts/rollback.sh                   # the version before the last upgrade AND its pre-upgrade data
 ./scripts/backup.sh                     # database (pg_dump) + files + config (bundled or your PostgreSQL)
 ./scripts/restore.sh <archive>          # restore from a backup

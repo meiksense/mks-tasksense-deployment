@@ -17,7 +17,6 @@
 # two always agree:
 #   registry.meiksense.com/tasksense/mks-tasksense:1.1.0  ->  <registry>/tasksense/mks-tasksense:1.1.0  (source host replaced)
 #   postgres:17-alpine                                    ->  <registry>/library/postgres:17-alpine    (Docker Hub official image)
-#   mongo:7                                               ->  <registry>/library/mongo:7               (bundles built --with-v1-tools)
 #
 # Works with docker, podman, or skopeo alone (no daemon needed): whichever is
 # installed, in that order. Exit 0 = everything pushed.
@@ -35,7 +34,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --push-chart) PUSH_CHART=1; shift ;;
     --dry-run)    DRY_RUN=1; shift ;;
-    -h|--help)    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)           die "unknown option: $1" "Run with --help." ;;
     *)            [ -z "${REGISTRY}" ] || die "one registry only (got ${REGISTRY} and $1)"; REGISTRY="$1"; shift ;;
   esac
@@ -146,10 +145,3 @@ cat <<EOF
   OpenShift: add  -f values-openshift.yaml  BEFORE  -f my-values.yaml.
   Values, secrets and verification: docs/02-INSTALL-KUBERNETES.md (docs/03 for OpenShift).
 EOF
-if [ "$(awk '$1 == "v1UpgradeTools:" { print $2; exit }' manifest.yaml)" = "true" ]; then
-  cat <<EOF
-
-  Upgrading a release of the previous version in place instead: \`helm upgrade\` with the same
-  --set global.imageRegistry and --set upgrade.fromV1=true — docs/08-UPGRADE.md.
-EOF
-fi

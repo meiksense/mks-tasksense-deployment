@@ -11,17 +11,11 @@ bring your own — a PostgreSQL 17 container. Optionally, for a large
 installation on one large host, several API processes behind a bundled load
 balancer ([the `replicas` profile](#several-api-processes-the-replicas-profile)).
 
-> **This guide installs TaskSense 1.1.0 or later.** Upgrading an existing
-> installation of the previous version (Node.js + MongoDB) is not a fresh
-> install: its data moves from MongoDB to PostgreSQL. Follow
-> [08-UPGRADE › Upgrading from the previous version](08-UPGRADE.md#upgrading-from-the-previous-version)
-> instead. For a new installation of the previous version, use its own
-> repository, <https://github.com/meiksense/tasksense-deployment>.
+> **This guide installs TaskSense 1.1.0 or later.**
 
 > **Not in TaskSense 1.1.0:** the service desk, ITSM and ITAM (customer portal,
 > SLAs, queues, request types, assets). They are designed separately and come
-> in a later release; an installation that uses them stays on the previous
-> version until then ([08-UPGRADE](08-UPGRADE.md#what-is-not-in-tasksense-110)).
+> in a later release.
 
 There are two ways through it, and they produce the same installation:
 
@@ -236,8 +230,7 @@ keys, the file's permissions, a short `STORAGE_SECRET`, `COMPOSE_PROFILES`
 that do not match `DATABASE_URL`, a `POSTGRES_PASSWORD` that is not safe
 inside a URL, your own PostgreSQL not answering on its host and port, an
 `AGENT_EXECUTOR` other than `off`, free disk, a port already taken, and
-whether Compose accepts the file. It needs no MongoDB and no Redis. It changes
-nothing.
+whether Compose accepts the file. It needs no Redis. It changes nothing.
 
 Expected ending:
 
@@ -515,10 +508,10 @@ Before handing it to users — the full list, with the reasoning, is in
 The Jira two-way sync and the Jira and Confluence migrations over the API run
 in their own container, `tasksense-sync`, from the same image
 (`WORKER_ROLE=sync`), so reading a whole Jira site never shares memory with the
-people using the product. These are **being ported**: the sync worker is in
-place and runs them as they arrive — the release notes of your version say what
-is there. Until an administrator connects Jira it only answers its
-health check.
+people using the product. These **come in a later release**: the sync worker is
+in place and runs them as they arrive — the release notes of your version say
+what is there. Until an administrator connects Jira it only answers its health
+check.
 
 It is on in `.env.example`:
 
@@ -646,8 +639,8 @@ when `replicas` is in `COMPOSE_PROFILES`. What then runs:
 | `lb` | `tasksense-lb` | Caddy on `BIND_ADDRESS:HTTP_PORT` — where `tasksense-app` was. Round robin over the healthy replicas, found through Docker's DNS; checks `/api/v1/health/ready`; streams flushed immediately; appends to `X-Forwarded-For`. Plain HTTP: your reverse proxy (step 8) stays as it is |
 | `sync`, `migrate`, `postgres` | as before | |
 
-The `bundled-redis` profile still exists, exactly as in the previous version,
-but TaskSense does not use Redis — leave it out.
+The `bundled-redis` profile is optional and currently unused: TaskSense does
+not use Redis — leave it out.
 
 Check it:
 
@@ -695,9 +688,7 @@ sudo systemctl enable docker
 ```
 
 Upgrading: [08-UPGRADE](08-UPGRADE.md) — always `git pull` (or the new
-deployment archive) first. Coming from the previous version (Node.js +
-MongoDB):
-[08-UPGRADE › Upgrading from the previous version](08-UPGRADE.md#upgrading-from-the-previous-version).
+deployment archive) first.
 
 ---
 
@@ -721,12 +712,9 @@ rm -f compose/.env                                      # holds the secrets
 
 `down -v` deletes `tasksense-app-data` (attachments, staged uploads, the
 application's own snapshots) and `tasksense-postgres-data` (the bundled
-database). On a host upgraded from the previous version it can also remove
-`tasksense-mongo-data`, the previous version's MongoDB kept untouched for a
-rollback — keep a backup of the previous version before you run it. Backups
-under `./backups/` and anything in `compose/certs/` are plain files it never
-touches. An external database is not
-touched either — drop the `tasksense` database there with your DBA.
+database). Backups under `./backups/` and anything in `compose/certs/` are
+plain files it never touches. An external database is not touched either —
+drop the `tasksense` database there with your DBA.
 
 ---
 
@@ -736,7 +724,6 @@ touched either — drop the `tasksense` database there with your DBA.
 | --- | --- |
 | Every setting explained | [17-ENVIRONMENT](17-ENVIRONMENT.md) |
 | Your own PostgreSQL | [16-EXTERNAL-DATABASES](16-EXTERNAL-DATABASES.md) |
-| Upgrading from the previous version | [08-UPGRADE](08-UPGRADE.md#upgrading-from-the-previous-version) |
 | Directory and SSO sign-in | [05-IDENTITY](05-IDENTITY.md) |
 | Backups and disaster recovery | [07-BACKUP-DR](07-BACKUP-DR.md) |
 | Capacity and availability | [11-SIZING](11-SIZING.md), [15-SCALING-AND-HA](15-SCALING-AND-HA.md) |

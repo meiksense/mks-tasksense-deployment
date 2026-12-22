@@ -42,8 +42,7 @@ see. See [17-ENVIRONMENT](17-ENVIRONMENT.md).
 ### Restoring a workspace from its archive
 
 Admin → Backup & export → **Restore** takes one of those archives (a nightly
-one from `BACKUP_DIR`, a downloaded `.ndjson` export, or an archive written by
-the previous version of TaskSense, on Node.js + MongoDB) and puts it back into
+one from `BACKUP_DIR`, or a downloaded `.ndjson` export) and puts it back into
 the workspace you are signed in to. Only someone who manages access can, at
 most twenty times a minute.
 
@@ -146,10 +145,8 @@ directory needs room for about twice one archive while it runs.
   on the same disk survives a mistake; it does not survive the disk.
 - `--keep 30` keeps the newest 30 nightly archives in that directory (default
   14; `0` keeps everything). Rotation only touches archives of the same kind,
-  so it never removes the `tasksense-pre-upgrade-…` copies `upgrade.sh` takes,
-  nor the `tasksense-pre-v2-…` archive of the upgrade from the previous version
-  (Node.js + MongoDB). Move the first of each month somewhere colder if policy
-  wants longer.
+  so it never removes the `tasksense-pre-upgrade-…` copies `upgrade.sh` takes.
+  Move the first of each month somewhere colder if policy wants longer.
 - The part after `&&` feeds the **backup-age alert**
   ([09-MONITORING](09-MONITORING.md#backup-age)); it runs only when the backup
   succeeded. Drop it if you do not run node_exporter.
@@ -206,26 +203,7 @@ answers `"status":"ok"` with `"database":"up"`.
 It **refuses an archive from a newer version** than the one installed —
 migrations only go forward, and older code against a newer schema misbehaves
 quietly. Install that version first, then restore. Restoring an older
-archive (1.1.0 or later) into a newer version is normal.
-
-### Archives from the previous version
-
-An archive of the previous version (Node.js + MongoDB) holds a `mongodump` of
-MongoDB, which TaskSense 1.1.0 and later cannot read. `restore.sh` recognises
-one by its contents — not by its version number — and refuses it, with a
-pointer to the previous version's deployment repository
-(<https://github.com/meiksense/tasksense-deployment>), whose `restore.sh`
-restores it into an installation of the previous version. To bring the
-previous version's data into TaskSense 1.1.0, use the import of the upgrade,
-not a restore:
-[08-UPGRADE](08-UPGRADE.md#upgrading-from-the-previous-version).
-
-The archive the upgrade from the previous version takes before it changes
-anything, `backups/tasksense-pre-v2-<stamp>.tar.gz`, is such an archive on
-purpose: it is the way back to the previous version, restorable by its own
-`restore.sh`
-([08-UPGRADE › Rolling back to the previous version](08-UPGRADE.md#rolling-back-to-the-previous-version)).
-Keep it until you are sure you will stay on TaskSense 1.1.0.
+archive into a newer version is normal.
 
 ---
 
@@ -438,10 +416,7 @@ not:
 ```
 
 restores the pre-upgrade backup it recorded **and** the version you upgraded
-from. Details: [08-UPGRADE](08-UPGRADE.md#rolling-back). After the upgrade from
-the previous version (Node.js + MongoDB) the way back is different — its
-MongoDB was never changed:
-[08-UPGRADE › Rolling back to the previous version](08-UPGRADE.md#rolling-back-to-the-previous-version).
+from. Details: [08-UPGRADE](08-UPGRADE.md#rolling-back).
 
 **Someone deleted a lot of work.** Try Admin → Trash first — deleted tasks and
 projects are kept for 60 days and restore with their comments and attachments.

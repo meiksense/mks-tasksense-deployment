@@ -19,9 +19,6 @@ WIZARD_DIR="${SCRIPT_DIR}/wizard"
 
 detect_runtime
 require_env_file
-# A configuration of the previous version is upgraded, not operated from here: every action below
-# assumes PostgreSQL. migrate_legacy_env says so, with the command.
-migrate_legacy_env
 
 # ── status ───────────────────────────────────────────────────────────────────
 
@@ -126,7 +123,7 @@ panel_rollback() {
   ui_step 1 1 "Roll back"
   local previous; previous="$(recorded_previous_version)"
   if [ -z "${previous}" ]; then
-    warn "no previous version is recorded — rollback.sh <version> names one by hand"
+    warn "no upgrade to go back from is recorded — rollback.sh <version> names one by hand"
     return 0
   fi
   ui_text "Back to ${previous}. The newer version's migrations may have changed the database into a shape ${previous} cannot read, so the usual way back restores the backup the upgrade took just before — everything users changed since then is lost (a safety copy of today's state is taken first)."
@@ -234,8 +231,7 @@ EOF
   ui_yesno "Remove the containers?" n || return 0
   compose down --remove-orphans
   # A service whose profile was switched off since it was created is not part
-  # of the project any more as far as `down` is concerned. Never the
-  # previous version's MongoDB: it is what a rollback to it starts again.
+  # of the project any more as far as `down` is concerned.
   "${RUNTIME}" rm -f "${APP_CONTAINER}" "${WORKER_CONTAINER}" "${SYNC_CONTAINER}" "${MIGRATE_CONTAINER}" \
     "${POSTGRES_CONTAINER}" "${LB_CONTAINER}" "${REDIS_CONTAINER}" >/dev/null 2>&1 || true
   ok "containers removed"
@@ -252,16 +248,10 @@ EOF
   local typed; IFS= read -r typed
   [ "${typed}" = "DELETE" ] || { ok "cancelled — data kept"; return 0; }
 
-  # Not `compose down -v`: it removes every volume the compose file declares,
-  # and that includes the previous version's MongoDB volume — the way back to
-  # it after an upgrade. The volumes go by name instead, and its files with them
-  # only when its database is not here to need them.
+  # By name, like the containers above: the bundled database's volume and the
+  # uploaded files'.
   "${RUNTIME}" volume rm "${POSTGRES_VOLUME}" >/dev/null 2>&1 || true
-  if "${RUNTIME}" volume inspect "${MONGO_VOLUME}" >/dev/null 2>&1; then
-    note "${APP_VOLUME} and ${MONGO_VOLUME} are kept: they are the previous version's data too (remove them yourself once it is retired)"
-  else
-    "${RUNTIME}" volume rm "${APP_VOLUME}" >/dev/null 2>&1 || true
-  fi
+  "${RUNTIME}" volume rm "${APP_VOLUME}" >/dev/null 2>&1 || true
   rm -rf "${COMPOSE_DIR}/data"
   ok "data deleted"
   note "${ENV_FILE} was left in place — it holds your secrets; remove it yourself"
@@ -337,7 +327,7 @@ panel_menu() {
 
 panel_more() {
   ui_menu "Less common operations" \
-    "Roll back|return to the previous version's image" \
+    "Roll back|return to the version before the last upgrade" \
     "Uninstall|remove the containers, optionally the data" \
     "Back|"
   case "${UI_CHOICE}" in

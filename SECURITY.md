@@ -39,13 +39,8 @@ regulated installation are in
 ## Supported versions
 
 The current minor release and the one before it receive security fixes. These
-deployment files are for TaskSense **1.1.0** or later; installations on the
-previous version (Node.js + MongoDB) use its own deployment repository,
-[github.com/meiksense/tasksense-deployment](https://github.com/meiksense/tasksense-deployment),
-and its security policy. Moving from the previous version to TaskSense 1.1.0
-is described in
-[docs/08-UPGRADE.md](docs/08-UPGRADE.md#upgrading-from-the-previous-version);
-from 1.1.0 on, skipping minor versions is supported.
+deployment files are for TaskSense **1.1.0** or later. Skipping minor versions
+in an upgrade is supported.
 
 ## What we publish with each release
 

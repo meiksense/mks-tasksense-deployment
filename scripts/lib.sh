@@ -31,9 +31,6 @@ APP_CONTAINER=tasksense-app
 WORKER_CONTAINER=tasksense-worker
 SYNC_CONTAINER=tasksense-sync
 POSTGRES_CONTAINER=tasksense-postgres
-# The previous version's bundled MongoDB (profile v1-mongo): only for the
-# import from the previous version.
-MONGO_CONTAINER=tasksense-mongo
 # shellcheck disable=SC2034  # read by preflight.sh
 MIGRATE_CONTAINER=tasksense-migrate
 # From docker-compose.replicas.yml.
@@ -45,35 +42,15 @@ COMPOSE_PROJECT=tasksense
 # shellcheck disable=SC2034  # read by backup.sh, restore.sh and the panel
 APP_VOLUME="${APP_VOLUME:-tasksense-app-data}"
 POSTGRES_VOLUME="${POSTGRES_VOLUME:-tasksense-postgres-data}"
-# shellcheck disable=SC2034  # read by lib-v1.sh
-MONGO_VOLUME="${MONGO_VOLUME:-tasksense-mongo-data}"
 # Our registry (Harbor). The one host the scripts treat as "ours": only an
 # image from here needs a TaskSense registry credential.
 REGISTRY_HOST=registry.meiksense.com
 DEFAULT_IMAGE=${REGISTRY_HOST}/tasksense/mks-tasksense
-# The first release on PostgreSQL (Go), the oldest these files run. The
-# previous version (Node.js + MongoDB) ran 1.0.0 to 1.1.6, so a number below
-# this one is always that version's; one at or above it may be either
-# (env_is_v1 tells them apart by the data store).
-# shellcheck disable=SC2034  # read by preflight.sh, upgrade-v1.sh and rollback.sh
+# The first release, the oldest these files run.
+# shellcheck disable=SC2034  # read by preflight.sh and rollback.sh
 MIN_APP_VERSION=1.1.0
-# The previous version's last release: the one its upgrade starts best from.
-# shellcheck disable=SC2034  # read by upgrade-v1.sh
-V1_LAST_VERSION=1.1.6
-# The previous version's image: a configuration still naming it is that
-# version's (upgrade.sh --from-v1).
-# shellcheck disable=SC2034  # read by upgrade.sh
-V1_DEFAULT_IMAGE=ghcr.io/meiksense/tasksense
-# The previous version's releases published before the move to
-# ghcr.io/meiksense named this one.
-V1_EARLIER_IMAGE=ghcr.io/yurdtech/tasksense
-
-# is_v1_image <image>: true when <image> is the previous version's own image,
-# under either name.
-is_v1_image() { [ -n "$1" ] && { [ "$1" = "${V1_DEFAULT_IMAGE}" ] || [ "$1" = "${V1_EARLIER_IMAGE}" ]; }; }
 # Where upgrade.sh records what rollback.sh needs: line 1 the version it came
-# from, line 2 `backup=<archive>` taken just before it, and after an upgrade
-# from the previous version a `from-v1=<its configuration>` line.
+# from, line 2 `backup=<archive>` taken just before it.
 STATE_FILE="${ROOT_DIR}/.previous-version"
 # shellcheck disable=SC2034  # read by the scripts that source this
 BACKUPS_DIR="${ROOT_DIR}/backups"
@@ -310,16 +287,14 @@ app_tier_running() {
 # `compose up` never stops a service whose profile was switched off since the
 # last run — its container just keeps running. A worker left running after the
 # import-worker profile was removed would keep landing imports beside an API
-# that now does the same; a bundled MongoDB left running after the move to an
-# external one is a database nobody backs up. So those two are stopped here,
+# that now does the same; a bundled PostgreSQL left running after the move to
+# your own one is a database nobody backs up. So those two are stopped here,
 # by name, before anything starts.
 #
 # The same for the replicas profile's load balancer, which would otherwise keep
 # holding HTTP_PORT and stop the single app from publishing it, and for its
 # bundled Redis. And for the sync worker: left running after jira-sync was
 # removed, it would run the Jira sync beside an API now told to run it too.
-# And for the previous version's MongoDB, which runs only while an import from
-# it reads it.
 compose_up() {
   if ! import_worker_enabled; then
     stop_container "${WORKER_CONTAINER}" "the import-worker profile is not in COMPOSE_PROFILES"
@@ -330,7 +305,6 @@ compose_up() {
   if ! bundled_postgres_enabled; then
     stop_container "${POSTGRES_CONTAINER}" "the bundled-postgres profile is not in COMPOSE_PROFILES"
   fi
-  stop_container "${MONGO_CONTAINER}" "the previous version's MongoDB runs only during an import from it"
   if ! replicas_enabled; then
     stop_container "${LB_CONTAINER}" "the replicas profile is not in COMPOSE_PROFILES"
   fi
@@ -449,27 +423,6 @@ env_set() {
   rm -f "${tmp}"
 }
 
-# env_rename FILE OLD NEW — a setting renamed between releases.
-#
-# The active OLD= line becomes a NEW= line, value and place kept; an empty
-# NEW= line gives way to it. When NEW already holds a value the application
-# ignores OLD, so its line just goes. Nothing happens without an OLD= line.
-# Like env_set, the file keeps its inode and mode.
-env_rename() {
-  local file="$1" old="$2" new="$3" tmp keep=1
-  [ -f "${file}" ] || return 0
-  grep -q "^${old}=" "${file}" || return 0
-  [ -n "$(env_value "${new}" "${file}")" ] && keep=0
-  tmp="$(mktemp "${file}.XXXXXX")"
-  ENV_OLD="${old}" ENV_NEW="${new}" ENV_KEEP="${keep}" awk '
-    BEGIN { o = ENVIRON["ENV_OLD"]; n = ENVIRON["ENV_NEW"]; keep = ENVIRON["ENV_KEEP"] == "1" }
-    keep && index($0, n "=") == 1 { next }
-    index($0, o "=") == 1 { if (keep) print n substr($0, length(o) + 1); next }
-    { print }' "${file}" > "${tmp}"
-  cat "${tmp}" > "${file}"
-  rm -f "${tmp}"
-}
-
 require_env_values() {
   local key value missing=()
   for key in "$@"; do
@@ -562,12 +515,6 @@ external_redis() {
   [ -n "$(env_value REDIS_URL)" ] || [ -n "$(env_value REDIS_SENTINELS)" ] || [ -n "$(env_value REDIS_CLUSTER_NODES)" ]
 }
 
-# The previous version's database the import reads (MONGODB_DB).
-mongo_db_name() {
-  local db; db="$(env_value MONGODB_DB)"
-  printf '%s' "${db:-tasksense}"
-}
-
 # The bundled PostgreSQL's role and database.
 pg_user() { local v; v="$(env_value POSTGRES_USER)"; printf '%s' "${v:-tasksense}"; }
 pg_db_name() {
@@ -600,14 +547,6 @@ postgres_image() {
   printf '%s:%s' "${image:-postgres}" "${version:-${POSTGRES_DEFAULT_TAG}}"
 }
 
-# image:tag of MongoDB — the previous version's bundled server, and the
-# mongodump the upgrade from it backs its database up with.
-mongo_image() {
-  local image version
-  image="$(env_value MONGO_IMAGE)"; version="$(env_value MONGO_VERSION)"
-  printf '%s:%s' "${image:-mongo}" "${version:-7}"
-}
-
 # image:tag of the replicas profile's bundled Redis and load balancer — the
 # defaults docker-compose.replicas.yml names.
 REDIS_DEFAULT_TAG=7-alpine
@@ -623,135 +562,18 @@ caddy_image() {
   printf '%s:%s' "${image:-caddy}" "${version:-${CADDY_DEFAULT_TAG}}"
 }
 
-# ── A configuration of the previous version ──────────────────────────────────
-#
-# The previous version of TaskSense (Node.js + MongoDB) numbered its releases
-# 1.0.0 to 1.1.6; these files run TaskSense 1.1.0 and later (Go + PostgreSQL).
-# Both lines are 1.1.x, so the number never says which one a .env belongs to:
-# its data store does. A .env of the previous version, read as-is here, would
-# start an empty PostgreSQL beside the old database. upgrade.sh --from-v1
-# converts it — every other script refuses it and says so. (ALLOW_V1_ENV=1 is
-# upgrade.sh's own way through.)
-
-# env_is_v1 [file]: true when the configuration is the previous version's —
-#   - COMPOSE_PROFILES lists bundled-mongo, its bundled database, or
-#   - TASKSENSE_IMAGE names its image (is_v1_image), or
-#   - it names a MongoDB (MONGODB_URI, MONGO_USER, MONGO_PASSWORD) and no
-#     PostgreSQL of its own: no bundled-postgres profile, no POSTGRES_PASSWORD
-#     and no DATABASE_URL — or a DATABASE_URL in a file these deployment files
-#     did not write (one added to the previous version's .env ahead of the
-#     upgrade, as docs/08-UPGRADE.md allows).
-# A configuration upgrade.sh --from-v1 converted keeps MONGO_* / MONGODB_*
-# for the import; it is the new version's all the same (env_written_here).
-env_is_v1() {
-  local file="${1:-${ENV_FILE}}" profiles
-  [ -f "${file}" ] || return 1
-  profiles=",$(env_value COMPOSE_PROFILES "${file}" | tr -d ' '),"
-  case "${profiles}" in *",bundled-mongo,"*) return 0 ;; esac
-  is_v1_image "$(env_value TASKSENSE_IMAGE "${file}")" && return 0
-  case "${profiles}" in *",bundled-postgres,"*) return 1 ;; esac
-  [ -z "$(env_value POSTGRES_PASSWORD "${file}")" ] || return 1
-  [ -n "$(env_value MONGODB_URI "${file}")$(env_value MONGO_USER "${file}")$(env_value MONGO_PASSWORD "${file}")" ] || return 1
-  [ -n "$(env_value DATABASE_URL "${file}")" ] || return 0
-  ! env_written_here "${file}"
-}
-
-# env_written_here <file>: the file comes from these deployment files — the
-# line upgrade.sh --from-v1 writes when it converts one, or a setting only
-# TaskSense 1.1.0 and later have (.env.example and the wizard write them).
-env_written_here() {
-  local file="$1"
-  grep -q '^# .*Converted from .*(scripts/upgrade\.sh --from-v1)' "${file}" 2>/dev/null && return 0
-  env_has_key POSTGRES_USER "${file}" || env_has_key POSTGRES_DB "${file}" || env_has_key API_DOCS_ENABLED "${file}"
-}
-
-# The version these deployment files were released with — the one a refusal
-# below offers the upgrade to.
+# The version these deployment files were released with: compose/.env.example's
+# TASKSENSE_VERSION.
 release_version() {
   local v; v="$(env_value TASKSENSE_VERSION "${EXAMPLE_FILE}")"
   printf '%s' "${v:-${MIN_APP_VERSION}}"
 }
 
-# The name is the previous version's (every script called it first thing);
-# what it does now is make sure the configuration is not that version's.
-migrate_legacy_env() {
-  local file="${1:-${ENV_FILE}}"
-  [ -f "${file}" ] || return 0
-  [ "${ALLOW_V1_ENV:-0}" = "1" ] && return 0
-  env_is_v1 "${file}" || return 0
-  die "${file} is a TaskSense $(env_value TASKSENSE_VERSION "${file}") configuration of the previous version (Node.js + MongoDB) — this version runs on PostgreSQL" \
-      "Upgrade it, with its data:  ./scripts/upgrade.sh $(release_version) --from-v1" \
-      "Or start afresh from compose/.env.example. docs/08-UPGRADE.md"
-}
-
-# ── MongoDB connection strings ───────────────────────────────────────────────
+# ── Connection strings ───────────────────────────────────────────────────────
 #
 # Handled with parameter expansion only. A connection string carries a
 # password, and anything passed as an argument to a command is visible in `ps`
 # to every user on the host.
-
-# The URI without a database in its path, for mongodump/mongorestore — which
-# are then told the database with --db / --nsInclude, and refuse both at once.
-# A database in the path was also the authentication database when no
-# authSource was given; it is kept as authSource, so the credentials still
-# authenticate where they did. The application keeps using the original URI.
-mongo_uri_without_db() {
-  local uri="$1" scheme rest authority path="" query="" lower
-  scheme="${uri%%://*}"
-  rest="${uri#*://}"
-  case "${rest}" in *\?*) query="${rest#*\?}"; rest="${rest%%\?*}" ;; esac
-  authority="${rest%%/*}"
-  case "${rest}" in */*) path="${rest#*/}" ;; esac
-  if [ -n "${path}" ]; then
-    lower="$(printf '%s' "&${query}" | tr '[:upper:]' '[:lower:]')"
-    case "${lower}" in
-      *"&authsource="*) ;;
-      *) query="${query:+${query}&}authSource=${path}" ;;
-    esac
-  fi
-  printf '%s://%s/%s' "${scheme}" "${authority}" "${query:+?${query}}"
-}
-
-# Run a shell script inside a throwaway MongoDB-tools container that can reach
-# the external database. The connection string is handed over in the
-# environment (TS_MONGO_URI, named but not valued on the command line) and the
-# script turns it into a --config file, so it never appears in `ps` on this
-# host or inside the container. compose/certs is mounted at /certs, as for the
-# application, so a tlsCAFile in the URI resolves the same way.
-#
-#   with_mongo_tools <uri> <script> [docker-run options…]   (stdin/stdout passed through)
-with_mongo_tools() {
-  local uri="$1" script="$2"; shift 2
-  local -a args=(run --rm -i -e TS_MONGO_URI -e TS_DB -e TS_SRC_DB -v "${COMPOSE_DIR}/certs:/certs:ro")
-  case "${uri}" in *host.docker.internal*) args+=(--add-host host.docker.internal:host-gateway) ;; esac
-  TS_MONGO_URI="${uri}" "${RUNTIME}" "${args[@]}" "$@" --entrypoint sh "$(mongo_image)" -c "${script}"
-}
-
-# Shell, run inside a mongo container: write a credential from the container's
-# environment into a mode-600 tools config file named by $CFG, removed on exit.
-# The YAML value is single-quoted with embedded quotes doubled, so any
-# password survives. (`read -d ''` rather than $(cat <<…): bash 3.2 misparses
-# quotes in a here-document inside a command substitution.)
-# shellcheck disable=SC2034  # used by backup.sh and restore.sh
-read -r -d '' MONGO_CFG_FROM_URI <<'SH' || true
-set -e
-umask 077
-CFG="$(mktemp)"
-trap 'rm -f "$CFG"' EXIT
-q="$(printf '%s' "$TS_MONGO_URI" | sed "s/'/''/g")"
-printf "uri: '%s'\n" "$q" > "$CFG"
-unset TS_MONGO_URI q
-SH
-# shellcheck disable=SC2034  # used by backup.sh and restore.sh
-read -r -d '' MONGO_CFG_FROM_ROOT_PASSWORD <<'SH' || true
-set -e
-umask 077
-CFG="$(mktemp)"
-trap 'rm -f "$CFG"' EXIT
-q="$(printf '%s' "$MONGO_INITDB_ROOT_PASSWORD" | sed "s/'/''/g")"
-printf "password: '%s'\n" "$q" > "$CFG"
-unset q
-SH
 
 # Run a shell script inside a throwaway PostgreSQL-tools container that can
 # reach your own database. The URL travels in the environment (TS_DATABASE_URL,
@@ -803,7 +625,7 @@ uri_host() {
   printf '%s' "${u%%:*}"
 }
 uri_port() {
-  local u="${1#*://}" default="${2:-27017}"
+  local u="${1#*://}" default="${2:-5432}"
   u="${u##*@}"; u="${u%%/*}"; u="${u%%\?*}"; u="${u%%,*}"
   case "${u}" in \[*\]:*) printf '%s' "${u##*:}"; return ;; \[*) printf '%s' "${default}"; return ;; esac
   case "${u}" in *:*) printf '%s' "${u##*:}" ;; *) printf '%s' "${default}" ;; esac
@@ -1036,8 +858,7 @@ explain_stale_postgres_volume() {
 
     ${RUNTIME:-docker} volume rm ${POSTGRES_VOLUME}
 
-  ${C_DIM}Stop the stack first (${COMPOSE[*]:-docker compose} -f ${COMPOSE_DIR}/docker-compose.yml down);
-  the previous version's volumes, tasksense-mongo-data among them, are not touched by this.${C_OFF}
+  ${C_DIM}Stop the stack first (${COMPOSE[*]:-docker compose} -f ${COMPOSE_DIR}/docker-compose.yml down).${C_OFF}
 
   If it holds data you need, put the original password back in ${ENV_FILE}
   instead. See docs/10-TROUBLESHOOTING.md.
